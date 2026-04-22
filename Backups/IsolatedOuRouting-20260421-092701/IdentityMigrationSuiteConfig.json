@@ -1,0 +1,106 @@
+﻿{
+    "ProjectRoot":  "C:\\AD-MigrationSuite",
+    "SharedRoot":  "C:\\AD-MigrationSuite\\Shared",
+    "ConfigRoot":  "C:\\AD-MigrationSuite\\Config",
+    "SecretRoot":  "C:\\AD-MigrationSuite\\Secrets",
+    "RunRoot":  "C:\\AD-MigrationSuite\\Runs",
+    "LogRoot":  "C:\\AD-MigrationSuite\\Logs",
+    "ResultRoot":  "C:\\AD-MigrationSuite\\Results",
+    "OrchestratorRoot":  "C:\\AD-MigrationSuite\\Orchestrators",
+    "SourceDomainFqdn":  "admdp.local",
+    "TargetDomainFqdn":  "peopleinc.local",
+    "SourceDomainDn":  "DC=admdp,DC=local",
+    "TargetDomainDn":  "DC=peopleinc,DC=local",
+    "SourceDomainNetbios":  "ADMDP",
+    "TargetDomainNetbios":  "PEOPLEINC",
+    "SourceDirectoryExecutionHostIp":  "10.30.2.10",
+    "SourceDirectoryExecutionHostName":  "LAB-LEGACY-A-DC.admdp.local",
+    "SourceDomainControllerFqdn":  "LAB-LEGACY-A-DC.admdp.local",
+    "TargetDirectoryExecutionHostIp":  "10.30.2.20",
+    "TargetDirectoryExecutionHostName":  "LAB-TARGET-DC1.peopleinc.local",
+    "TargetDomainControllerFqdn":  "LAB-TARGET-DC1.peopleinc.local",
+    "SourcePesHostFqdn":  "LAB-LEGACY-A-DC.admdp.local",
+    "SourcePesHostIp":  "10.30.2.10",
+    "AdmtServerName":  "LAB-ADMT-01",
+    "AdmtServerFqdn":  "LAB-ADMT-01.peopleinc.local",
+    "AdmtServerIp":  "10.30.2.30",
+    "DirectoryRemotingTransport":  "IP",
+    "CredentialFiles":  {
+                            "SourceDirectoryRead":  "C:\\AD-MigrationSuite\\Secrets\\SourceDirectoryReadCred.xml",
+                            "TargetDirectoryAdmin":  "C:\\AD-MigrationSuite\\Secrets\\TargetDirectoryAdminCred.xml",
+                            "AdmtAdmin":  "C:\\AD-MigrationSuite\\Secrets\\AdmtAdminCred.xml"
+                        },
+    "GroupMigration":  {
+                           "Root":  "C:\\AD-MigrationSuite\\Group-Migration",
+                           "ConfigRoot":  "C:\\AD-MigrationSuite\\Group-Migration\\Config",
+                           "ScriptRoot":  "C:\\AD-MigrationSuite\\Group-Migration\\Scripts",
+                           "ResultRoot":  "C:\\AD-MigrationSuite\\Group-Migration\\Results",
+                           "RunRoot":  "C:\\AD-MigrationSuite\\Group-Migration\\Runs",
+                           "WaveArtifactRoot":  "C:\\AD-MigrationSuite\\Group-Migration\\Config\\WaveArtifacts",
+                           "InventoryFiles":  {
+                                                  "Generated":  "C:\\AD-MigrationSuite\\Group-Migration\\Config\\MasterGroups-Generated.csv",
+                                                  "Overrides":  "C:\\AD-MigrationSuite\\Group-Migration\\Config\\MasterGroups-Overrides.csv",
+                                                  "Merged":  "C:\\AD-MigrationSuite\\Group-Migration\\Config\\MasterGroups-Merged.csv"
+                                              },
+                           "Admt":  {
+                                        "RemoteScriptRoot":  "C:\\ADMT-Automation-Test\\GroupMigration\\Scripts",
+                                        "RemoteRunRoot":  "C:\\ADMT-Automation-Test\\GroupMigration\\Runs",
+                                        "WorkerScriptName":  "12a-Run-AdmtGroupMigrationOnAdmtServer.ps1",
+                                        "ScheduledTaskName":  "ADMT-GroupMigration-Worker",
+                                        "RemoteBatchRoot":  "C:\\ADMT-Automation-Test\\GroupMigration\\Batches",
+                                        "GroupLandingOuDn":  "OU=Source-Bulk-Groups,OU=Groups,OU=Migrated,DC=peopleinc,DC=local",
+                                        "GroupLandingOuCanonical":  "Migrated/Groups/Source-Bulk-Groups"
+                                    }
+                       },
+    "UserMigration":  {
+                          "Root":  "C:\\AD-MigrationSuite\\User-Migration",
+                          "ConfigRoot":  "C:\\AD-MigrationSuite\\User-Migration\\Config",
+                          "ScriptRoot":  "C:\\AD-MigrationSuite\\User-Migration\\Scripts",
+                          "ResultRoot":  "C:\\AD-MigrationSuite\\User-Migration\\Results",
+                          "RunRoot":  "C:\\AD-MigrationSuite\\User-Migration\\Runs",
+                          "WaveArtifactRoot":  "C:\\AD-MigrationSuite\\User-Migration\\Config\\WaveArtifacts",
+                          "InventoryFiles":  {
+                                                 "Generated":  "C:\\AD-MigrationSuite\\User-Migration\\Config\\MasterUsers-Generated.csv",
+                                                 "Overrides":  "C:\\AD-MigrationSuite\\User-Migration\\Config\\MasterUsers-Overrides.csv",
+                                                 "Merged":  "C:\\AD-MigrationSuite\\User-Migration\\Config\\MasterUsers-Merged.csv"
+                                             },
+                          "Admt":  {
+                                       "RemoteScriptRoot":  "C:\\ADMT-Automation-Test\\UserMigration\\Scripts",
+                                       "RemoteRunRoot":  "C:\\ADMT-Automation-Test\\UserMigration\\Runs",
+                                       "WorkerScriptName":  "12a-Run-AdmtUserMigrationOnAdmtServer.ps1",
+                                       "ScheduledTaskName":  "ADMT-UserMigration-Worker",
+                                       "RemoteBatchRoot":  "C:\\ADMT-Automation-Test\\UserMigration\\Batches",
+                                       "UserLandingOuDn":  "OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local",
+                                       "UserLandingOuCanonical":  "Migrated/Users/Source-Bulk-Users"
+                                   }
+                      },
+    "Defaults":  {
+                     "AutoDiscoverIfGeneratedMissing":  true,
+                     "UseExistingGeneratedInventoryIfPresent":  true,
+                     "DefaultInScopeForDiscoveredRows":  false,
+                     "AutoAssignWavesForUnassignedRows":  true,
+                     "AutoWaveSize":  25,
+                     "AutoBatchSize":  25,
+                     "WaveStartNumber":  1,
+                     "BatchStartNumber":  1,
+                     "WaveNumberPadding":  3,
+                     "BatchNumberPadding":  3,
+                     "AutoAssignmentSortBy":  [
+                                                  "SourceOU",
+                                                  "SamAccountName",
+                                                  "Name"
+                                              ],
+                     "PreserveExistingWaveAssignments":  true,
+                     "PreserveExistingBatchAssignments":  true,
+                     "AllowAutoBatchWithinExplicitWave":  true,
+                     "FinalGroupOuRelocationEnabled":  false,
+                     "FinalUserOuRelocationEnabled":  false,
+                     "TaskTimeoutMinutes":  90,
+                     "AdmtHeartbeatSeconds":  30,
+                     "RecentEventLookbackMinutes":  180,
+                     "GroupAutoExcludeDistinguishedNameRegex":  "^CN=.*?,CN=Builtin,",
+                     "GroupAutoExcludeSamAccountNameRegex":  "^(Allowed RODC Password Replication Group|Denied RODC Password Replication Group)$",
+                     "UserAutoExcludeSamAccountNameRegex":  "^(Administrator|Guest|krbtgt|DefaultAccount|WDAGUtilityAccount)$",
+                     "UserAutoExcludeDisabledAccounts":  false
+                 }
+}

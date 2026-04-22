@@ -1,0 +1,309 @@
+Set-StrictMode -Version Latest
+
+function Get-IdentityMigrationConfig {
+    [CmdletBinding()]
+    param(
+        [string]$ConfigPath = "C:\AD-MigrationSuite\Config\IdentityMigrationSuiteConfig.json"
+    )
+
+    if (-not (Test-Path $ConfigPath)) {
+        throw "Suite config not found: $ConfigPath"
+    }
+
+    Get-Content -Path $ConfigPath -Raw | ConvertFrom-Json
+}
+
+function Assert-PathExists {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Description
+    )
+
+    if (-not (Test-Path $Path)) {
+        throw "$Description not found: $Path"
+    }
+}
+
+function New-IdentityRunContext {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][psobject]$RootNode,
+        [string]$RunId
+    )
+
+    if ([string]::IsNullOrWhiteSpace($RunId)) {
+        $RunId = Get-Date -Format "yyyyMMdd-HHmmss"
+    }
+
+    $runRoot = Join-Path $RootNode.RunRoot $RunId
+    $logRoot = Join-Path $runRoot "Logs"
+    $artifactRoot = Join-Path $runRoot "Artifacts"
+
+    @($runRoot, $logRoot, $artifactRoot) | ForEach-Object {
+        New-Item -Path $_ -ItemType Directory -Force | Out-Null
+    }
+
+    [pscustomobject]@{
+        RunId = $RunId
+        RunRoot = $runRoot
+        LogRoot = $logRoot
+        ArtifactRoot = $artifactRoot
+        RunStatePath = Join-Path $runRoot "run-state.json"
+    }
+}
+
+function Write-SuiteLog {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$LogPath,
+        [Parameter(Mandatory)][string]$Message,
+        [ValidateSet("INFO","WARN","ERROR","SUCCESS")][string]$Level = "INFO"
+    )
+
+    $line = "{0} [{1}] {2}" -f (Get-Date -Format s), $Level, $Message
+    Add-Content -Path $LogPath -Value $line
+
+    switch ($Level) {
+        "ERROR" { Write-Host $line -ForegroundColor Red }
+        "WARN" { Write-Host $line -ForegroundColor Yellow }
+        "SUCCESS" { Write-Host $line -ForegroundColor Green }
+        default { Write-Host $line }
+    }
+}
+
+function Test-MeaningfulValue {
+    [CmdletBinding()]
+    param(
+        [AllowNull()]$Value
+    )
+
+    if ($null -eq $Value) {
+        return $false
+    }
+
+    $text = [string]$Value
+    return (-not [string]::IsNullOrWhiteSpace($text))
+}
+
+function Get-ObjectPropertyValue {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][psobject]$Object,
+        [Parameter(Mandatory)][string]$PropertyName,
+        [string]$DefaultValue = ""
+    )
+
+    if ($Object.PSObject.Properties.Name -contains $PropertyName) {
+        $value = $Object.$PropertyName
+        if ($null -ne $value) {
+            return [string]$value
+        }
+    }
+
+    return $DefaultValue
+}
+
+function Get-ConfigDefault {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][psobject]$Config,
+        [Parameter(Mandatory)][string]$Name,
+        $Fallback = $null
+    )
+
+    if ($Config.Defaults.PSObject.Properties.Name -contains $Name) {
+        return $Config.Defaults.$Name
+    }
+
+    return $Fallback
+}
+
+function New-PaddedNumber {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][int]$Number,
+        [Parameter(Mandatory)][int]$Padding
+    )
+
+    $Number.ToString().PadLeft($Padding, '0')
+}
+
+function Get-InventoryKeyMap {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][array]$Rows,
+        [Parameter(Mandatory)][string]$KeyName
+    )
+
+    $map = @{}
+    foreach ($row in $Rows) {
+        $key = Get-ObjectPropertyValue -Object $row -PropertyName $KeyName
+        if (Test-MeaningfulValue -Value $key) {
+            $map[$key.Trim().ToUpperInvariant()] = $row
+        }
+    }
+
+    $map
+}
+
+function Initialize-RunState {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$RunStatePath,
+        [Parameter(Mandatory)][string]$RunId,
+        [Parameter(Mandatory)][string]$RunMode
+    )
+
+    if (-not (Test-Path $RunStatePath)) {
+        $state = [ordered]@{
+            RunId = $RunId
+            RunMode = $RunMode
+            Status = "Running"
+            StartedUtc = (Get-Date).ToUniversalTime().ToString("o")
+            UpdatedUtc = (Get-Date).ToUniversalTime().ToString("o")
+            GlobalStages = [ordered]@{
+                Bootstrap = "Pending"
+                Discovery = "Pending"
+                Merge = "Pending"
+                Planning = "Pending"
+            }
+            Waves = [ordered]@{}
+        }
+
+        $state | ConvertTo-Json -Depth 12 | Set-Content -Path $RunStatePath -Encoding UTF8
+    }
+
+    Get-Content -Path $RunStatePath -Raw | ConvertFrom-Json
+}
+
+function Save-RunState {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]$State,
+        [Parameter(Mandatory)][string]$RunStatePath
+    )
+
+    $State.UpdatedUtc = (Get-Date).ToUniversalTime().ToString("o")
+    $State | ConvertTo-Json -Depth 12 | Set-Content -Path $RunStatePath -Encoding UTF8
+}
+
+function Get-WaveState {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]$State,
+        [Parameter(Mandatory)][string]$WaveId
+    )
+
+    if (-not ($State.Waves.PSObject.Properties.Name -contains $WaveId)) {
+        $wave = [ordered]@{
+            WaveId = $WaveId
+            Status = "Pending"
+            StartedUtc = ""
+            CompletedUtc = ""
+            Stages = [ordered]@{
+                Precheck = "Pending"
+                Admt = "Pending"
+                Validation = "Pending"
+                FinalOuRelocation = "Pending"
+            }
+            ArtifactPaths = [ordered]@{}
+            LastError = ""
+        }
+
+        $State.Waves | Add-Member -NotePropertyName $WaveId -NotePropertyValue $wave
+    }
+
+    $State.Waves.$WaveId
+}
+
+function Update-InventoryStatusRows {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$InventoryPath,
+        [Parameter(Mandatory)][array]$StatusRows,
+        [Parameter(Mandatory)][string]$KeyName,
+        [Parameter(Mandatory)][string]$StageName,
+        [Parameter(Mandatory)][string]$RunId
+    )
+
+    $inventory = @(Import-Csv $InventoryPath)
+    $statusMap = Get-InventoryKeyMap -Rows $StatusRows -KeyName $KeyName
+
+    foreach ($row in $inventory) {
+        $keyValue = Get-ObjectPropertyValue -Object $row -PropertyName $KeyName
+        if (-not (Test-MeaningfulValue -Value $keyValue)) {
+            continue
+        }
+
+        $key = $keyValue.Trim().ToUpperInvariant()
+        if ($statusMap.ContainsKey($key)) {
+            $status = $statusMap[$key]
+            $row.LastRunId = $RunId
+            $row.LastError = Get-ObjectPropertyValue -Object $status -PropertyName "Notes"
+            $row.LastSuccessfulStage = $StageName
+            $row.UpdatedUtc = (Get-Date).ToUniversalTime().ToString("o")
+
+            switch ($StageName) {
+                "Precheck" { $row.PrecheckStatus = $status.FinalStatus }
+                "Admt" { $row.MigrationStatus = $status.FinalStatus }
+                "Validation" { $row.ValidationStatus = $status.FinalStatus }
+                "PasswordRemediation" { $row.PasswordRemediationStatus = $status.FinalStatus }
+                "FinalOuRelocation" { $row.FinalOuRelocationStatus = $status.FinalStatus }
+            }
+        }
+    }
+
+    $inventory | Export-Csv -Path $InventoryPath -NoTypeInformation -Encoding UTF8
+}
+
+function Invoke-StageScript {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ScriptPath,
+        [hashtable]$Arguments = @{}
+    )
+
+    $argList = @("-ExecutionPolicy", "Bypass", "-File", $ScriptPath)
+
+    foreach ($key in $Arguments.Keys) {
+        $value = $Arguments[$key]
+
+        if ($value -is [bool]) {
+            if ($value) {
+                $argList += "-$key"
+            }
+        }
+        else {
+            $argList += "-$key"
+            $argList += [string]$value
+        }
+    }
+
+    & powershell @argList
+    if ($LASTEXITCODE -ne 0) {
+        throw "Stage script failed: $ScriptPath"
+    }
+}
+
+function Get-WaveArtifactPaths {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$WaveRoot,
+        [Parameter(Mandatory)][string]$ObjectPrefix,
+        [Parameter(Mandatory)][string]$WaveId
+    )
+
+    $waveFolder = Join-Path $WaveRoot ("Wave-" + $WaveId)
+
+    [pscustomobject]@{
+        WaveFolder = $waveFolder
+        ReadyCsv = Join-Path $waveFolder ("Wave-" + $WaveId + "-Ready.csv")
+        BatchFolder = Join-Path $waveFolder "Batches"
+        ValidationCsv = Join-Path $waveFolder ("Wave-" + $WaveId + "-Validation.csv")
+        OutcomeCsv = Join-Path $waveFolder ("Wave-" + $WaveId + "-Outcomes.csv")
+        ObjectPrefix = $ObjectPrefix
+    }
+}
+
+Export-ModuleMember -Function *-*

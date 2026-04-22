@@ -1,0 +1,2277 @@
+
+========================================================================================================================
+FOLDER: C:\AD-MigrationSuite\Shared
+========================================================================================================================
+
+------------------------------------------------------------------------------------------------------------------------
+FILE: C:\AD-MigrationSuite\Shared\04-Ensure-IsolatedLandingOus.ps1
+------------------------------------------------------------------------------------------------------------------------
+param(
+    [ValidateSet("User","Group")]
+    [Parameter(Mandatory)][string]$Mode,
+    [string]$ConfigPath = "C:\AD-MigrationSuite\Config\IdentityMigrationSuiteConfig.json",
+    [string]$RunId = ""
+)
+
+$ErrorActionPreference = "Stop"
+Import-Module "C:\AD-MigrationSuite\Shared\MigrationSuite.Common.psm1" -Force
+
+$config = Get-IdentityMigrationConfig -ConfigPath $ConfigPath
+$run = New-IdentityRunContext -RootNode ([pscustomobject]@{ RunRoot = $config.RunRoot }) -RunId $RunId
+$logPath = Join-Path $run.LogRoot "04-Ensure-IsolatedLandingOus.log"
+
+$targetCred = Import-Clixml -Path $config.CredentialFiles.TargetDirectoryAdmin
+
+if ($Mode -eq "User") {
+    $enabled = [bool](Get-ConfigDefault -Config $config -Name "UserIsolationEnabled" -Fallback $true)
+    $ouDn = [string]$config.UserMigration.Admt.UserIsolatedLandingOuDn
+}
+else {
+    $enabled = [bool](Get-ConfigDefault -Config $config -Name "GroupIsolationEnabled" -Fallback $true)
+    $ouDn = [string]$config.GroupMigration.Admt.GroupIsolatedLandingOuDn
+}
+
+$autoCreate = [bool](Get-ConfigDefault -Config $config -Name "AutoCreateIsolatedOuIfMissing" -Fallback $true)
+
+if (-not $enabled) {
+    Write-SuiteLog -LogPath $logPath -Level WARN -Message "$Mode isolation is disabled. Skipping isolated OU ensure."
+    exit 0
+}
+
+if (-not (Test-MeaningfulValue -Value $ouDn)) {
+    throw "$Mode isolated landing OU DN is not configured."
+}
+
+Write-SuiteLog -LogPath $logPath -Message "Ensuring isolated OU for $Mode mode: $ouDn"
+
+$result = Invoke-TrustedRemoteCommand -ComputerName $config.TargetDirectoryExecutionHostIp -Credential $targetCred -LogPath $logPath -ArgumentList @(
+    $config.TargetDomainFqdn,
+    $ouDn,
+    $autoCreate
+) -ScriptBlock {
+    param(
+        [string]$TargetDomainFqdn,
+        [string]$OuDn,
+        [bool]$AutoCreateIfMissing
+    )
+
+    Import-Module ActiveDirectory -ErrorAction Stop
+
+    $domainDn = (Get-ADDomain -Server $TargetDomainFqdn).DistinguishedName
+    $parts = @($OuDn -split '(?<!\\),')
+    $domainParts = @($parts | Where-Object { $_ -like 'DC=*' })
+    $ouParts = @($parts | Where-Object { $_ -like 'OU=*' })
+    $targetDomainPath = ($domainParts -join ',')
+
+    if ($targetDomainPath -ne $domainDn) {
+        throw "Target OU domain path does not match target domain. OU='$OuDn' Domain='$domainDn'"
+    }
+
+    $currentPath = $domainDn
+    $createdAny = $false
+
+    for ($idx = $ouParts.Count - 1; $idx -ge 0; $idx--) {
+        $ouPart = $ouParts[$idx]
+        $ouName = $ouPart.Substring(3)
+
+        $child = Get-ADOrganizationalUnit -Server $TargetDomainFqdn -LDAPFilter "(ou=$ouName)" -SearchBase $currentPath -SearchScope OneLevel -ErrorAction SilentlyContinue | Select-Object -First 1
+
+        if ($null -eq $child) {
+            if (-not $AutoCreateIfMissing) {
+                return [pscustomobject]@{
+                    Exists = $false
+                    Created = $false
+                    DistinguishedName = ""
+                }
+            }
+
+            New-ADOrganizationalUnit -Server $TargetDomainFqdn -Name $ouName -Path $currentPath -ProtectedFromAccidentalDeletion:$false -ErrorAction Stop | Out-Null
+            $child = Get-ADOrganizationalUnit -Server $TargetDomainFqdn -LDAPFilter "(ou=$ouName)" -SearchBase $currentPath -SearchScope OneLevel -ErrorAction Stop | Select-Object -First 1
+            $createdAny = $true
+        }
+
+        $currentPath = $child.DistinguishedName
+    }
+
+    [pscustomobject]@{
+        Exists = $true
+        Created = $createdAny
+        DistinguishedName = $currentPath
+    }
+}
+
+if (-not $result.Exists) {
+    throw "Isolated OU missing and auto-create is disabled: $ouDn"
+}
+
+if ($result.Created) {
+    Write-SuiteLog -LogPath $logPath -Level SUCCESS -Message "Created isolated OU path: $($result.DistinguishedName)"
+}
+else {
+    Write-SuiteLog -LogPath $logPath -Level SUCCESS -Message "Isolated OU already exists: $($result.DistinguishedName)"
+}
+
+========================================================================================================================
+FOLDER: C:\AD-MigrationSuite\Orchestrators
+========================================================================================================================
+
+------------------------------------------------------------------------------------------------------------------------
+FILE: C:\AD-MigrationSuite\Orchestrators\99-Run-UserMigrationOrchestrator.ps1
+------------------------------------------------------------------------------------------------------------------------
+param(
+    [ValidateSet("Full","Resume","RetryFailed","PlanOnly")]
+    [string]$RunMode = "Full",
+    [string]$ConfigPath = "C:\AD-MigrationSuite\Config\IdentityMigrationSuiteConfig.json",
+    [string]$RunId = "",
+    [string]$Wave = "",
+    [switch]$StartFresh
+)
+
+$ErrorActionPreference = "Stop"
+Import-Module "C:\AD-MigrationSuite\Shared\MigrationSuite.Common.psm1" -Force
+
+function Get-ResumableRunId {
+    param(
+        [Parameter(Mandatory)][psobject]$Node,
+        [Parameter(Mandatory)][string]$RequestedRunMode,
+        [string]$ExplicitRunId,
+        [bool]$ForceFresh
+    )
+
+    if ($ForceFresh -or -not [string]::IsNullOrWhiteSpace($ExplicitRunId) -or $RequestedRunMode -eq "PlanOnly") {
+        return ""
+    }
+
+    $latestStateFile = Get-ChildItem -Path $Node.RunRoot -Recurse -Filter "run-state.json" -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending |
+        Select-Object -First 1
+
+    if ($null -eq $latestStateFile) {
+        return ""
+    }
+
+    $latestState = Get-Content -Path $latestStateFile.FullName -Raw | ConvertFrom-Json
+
+    return [string]$latestState.RunId
+}
+$config = Get-IdentityMigrationConfig -ConfigPath $ConfigPath
+$node = $config.UserMigration
+
+$resumeRunId = Get-ResumableRunId -Node $node -RequestedRunMode $RunMode -ExplicitRunId $RunId -ForceFresh $StartFresh.IsPresent
+if (-not [string]::IsNullOrWhiteSpace($resumeRunId)) {
+    $RunId = $resumeRunId
+}
+
+$run = New-IdentityRunContext -RootNode $node -RunId $RunId
+$logPath = Join-Path $run.LogRoot "99-Run-UserMigrationOrchestrator.log"
+$state = Initialize-RunState -RunStatePath $run.RunStatePath -RunId $run.RunId -RunMode $RunMode
+
+if (-not [string]::IsNullOrWhiteSpace($resumeRunId)) {
+    Write-SuiteLog -LogPath $logPath -Level WARN -Message "Resuming prior user run-state RunId=$resumeRunId"
+}
+
+Write-SuiteLog -LogPath $logPath -Message "Starting user orchestrator RunId=$($run.RunId) RunMode=$RunMode StartFresh=$($StartFresh.IsPresent)"
+
+try {
+    if (-not (Test-Path $node.InventoryFiles.Generated) -and [bool]$config.Defaults.AutoDiscoverIfGeneratedMissing) {
+        Invoke-StageScript -ScriptPath (Join-Path $node.ScriptRoot "07-Discover-SourceUsersInventory.ps1") -Arguments @{ ConfigPath = $ConfigPath }
+    }
+
+    $state.GlobalStages.Discovery = "Completed"
+    Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+    Invoke-StageScript -ScriptPath (Join-Path $node.ScriptRoot "08-Merge-UserMigrationInventory.ps1") -Arguments @{ ConfigPath = $ConfigPath }
+    $state.GlobalStages.Merge = "Completed"
+    Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+    Invoke-StageScript -ScriptPath (Join-Path $node.ScriptRoot "10-Plan-UserMigrationWaves.ps1") -Arguments @{ ConfigPath = $ConfigPath }
+    $state.GlobalStages.Planning = "Completed"
+    Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+    if ($RunMode -eq "PlanOnly") {
+        $state.Status = "Completed"
+        Save-RunState -State $state -RunStatePath $run.RunStatePath
+        Write-SuiteLog -LogPath $logPath -Level SUCCESS -Message "PlanOnly completed successfully"
+        exit 0
+    }
+
+    $merged = @(Import-Csv $node.InventoryFiles.Merged | Where-Object { $_.InScope -eq "True" })
+    if (-not $merged) {
+        throw "No in-scope users found in merged inventory."
+    }
+
+    $waves = if ($Wave) {
+        @($merged | Where-Object { $_.Wave -eq $Wave } | Group-Object Wave)
+    }
+    else {
+        @($merged | Group-Object Wave | Sort-Object Name)
+    }
+
+    if (-not $waves) {
+        throw "No user waves found to execute."
+    }
+
+    foreach ($waveGroup in $waves) {
+        $waveId = $waveGroup.Name
+        $waveState = Get-WaveState -State $state -WaveId $waveId
+
+        if (-not $StartFresh.IsPresent) {
+            if ($RunMode -in @("Full","Resume","RetryFailed") -and $waveState.Status -eq "Completed") {
+                Write-SuiteLog -LogPath $logPath -Level WARN -Message "Skipping already completed user wave $waveId"
+                continue
+            }
+        }
+
+        $waveState.Status = "Running"
+        if ([string]::IsNullOrWhiteSpace($waveState.StartedUtc)) {
+            $waveState.StartedUtc = (Get-Date).ToUniversalTime().ToString("o")
+        }
+        $waveState.LastError = ""
+        Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+        $paths = Get-WaveArtifactPaths -WaveRoot $node.WaveArtifactRoot -ObjectPrefix "users" -WaveId $waveId
+
+        try {
+            $waveState.Stages.Precheck = "Running"
+            Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+            Invoke-StageScript -ScriptPath (Join-Path $node.ScriptRoot "11-Test-UserMigrationWavePrechecks.ps1") -Arguments @{
+                ConfigPath = $ConfigPath
+                WaveCsvPath = $paths.ReadyCsv
+                RunId = $run.RunId
+            }
+
+            $precheckPath = Join-Path $node.ResultRoot ("UserWave-PrecheckResults-" + $run.RunId + ".csv")
+            $precheckRows = @(Import-Csv $precheckPath)
+            Update-InventoryStatusRows -InventoryPath $node.InventoryFiles.Merged -StatusRows $precheckRows -KeyName "SamAccountName" -StageName "Precheck" -RunId $run.RunId
+
+            if (@($precheckRows | Where-Object { $_.ExecutionAction -eq "RerouteToIsolatedOu" }).Count -gt 0) {
+                Invoke-StageScript -ScriptPath "C:\AD-MigrationSuite\Shared\04-Ensure-IsolatedLandingOus.ps1" -Arguments @{
+                    Mode = "User"
+                    ConfigPath = $ConfigPath
+                    RunId = $run.RunId
+                }
+            }
+
+            if (@($precheckRows | Where-Object { $_.FinalStatus -notin @("PrecheckPassed","PrecheckSkipped") }).Count -gt 0) {
+                $waveState.Stages.Precheck = "Failed"
+                throw "User wave $waveId precheck failed."
+            }
+
+            Invoke-StageScript -ScriptPath (Join-Path $node.ScriptRoot "11a-Ensure-PesServiceReady.ps1") -Arguments @{
+                ConfigPath = $ConfigPath
+                RunId = $run.RunId
+            }
+
+            $pesRows = foreach ($r in $waveGroup.Group) {
+                [pscustomobject]@{
+                    SamAccountName = $r.SamAccountName
+                    FinalStatus = "PesReady"
+                    Notes = "PesSvc confirmed running"
+                }
+            }
+
+            Update-InventoryStatusRows -InventoryPath $node.InventoryFiles.Merged -StatusRows $pesRows -KeyName "SamAccountName" -StageName "Precheck" -RunId $run.RunId
+            $waveState.Stages.Precheck = "Completed"
+            Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+            $waveState.Stages.Admt = "Running"
+            Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+            Invoke-StageScript -ScriptPath (Join-Path $node.ScriptRoot "12-Run-AdmtUserMigrationWave.ps1") -Arguments @{
+                ConfigPath = $ConfigPath
+                WaveId = $waveId
+                BatchFolderPath = $paths.BatchFolder
+                RunId = $run.RunId
+            }
+
+            $outcomePath = Join-Path $node.ResultRoot ("UserAdmt-" + $run.RunId + "\user-batch-outcomes.csv")
+            $remediationPath = Join-Path $node.ResultRoot ("UserAdmt-" + $run.RunId + "\user-password-remediation.csv")
+
+            Assert-PathExists -Path $outcomePath -Description "User ADMT outcome file"
+            Assert-PathExists -Path $remediationPath -Description "User password remediation file"
+
+            $admtRows = @(Import-Csv $outcomePath)
+
+            if (-not $admtRows) {
+                $waveState.Stages.Admt = "Failed"
+                throw "User wave $waveId ADMT outcome file contained no rows."
+            }
+            Update-InventoryStatusRows -InventoryPath $node.InventoryFiles.Merged -StatusRows $admtRows -KeyName "SamAccountName" -StageName "Admt" -RunId $run.RunId
+
+            if (@($admtRows | Where-Object { $_.FinalStatus -ne "AdmtTranslated" }).Count -gt 0) {
+                $waveState.Stages.Admt = "Failed"
+                throw "User wave $waveId ADMT outcome failures detected."
+            }
+
+            $waveState.Stages.Admt = "Completed"
+            Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+            $remRows = @(Import-Csv $remediationPath)
+
+            if (-not $remRows) {
+                throw "User wave $waveId remediation file contained no rows."
+            }
+            Update-InventoryStatusRows -InventoryPath $node.InventoryFiles.Merged -StatusRows $remRows -KeyName "SamAccountName" -StageName "PasswordRemediation" -RunId $run.RunId
+
+            if (@($remRows | Where-Object { $_.FinalStatus -eq "RemediationFailed" }).Count -gt 0) {
+                throw "User wave $waveId password remediation failed."
+            }
+
+            $waveState.Stages.Validation = "Running"
+            Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+            Invoke-StageScript -ScriptPath (Join-Path $node.ScriptRoot "14-Test-UserMigrationWaveValidation.ps1") -Arguments @{
+                ConfigPath = $ConfigPath
+                WaveCsvPath = $paths.ReadyCsv
+                RunId = $run.RunId
+            }
+
+            $validationPath = Join-Path $node.ResultRoot ("UserWave-ValidationResults-" + $run.RunId + ".csv")
+            $validationRows = @(Import-Csv $validationPath)
+            Update-InventoryStatusRows -InventoryPath $node.InventoryFiles.Merged -StatusRows $validationRows -KeyName "SamAccountName" -StageName "Validation" -RunId $run.RunId
+
+            if (@($validationRows | Where-Object { $_.FinalStatus -ne "Validated" }).Count -gt 0) {
+                $waveState.Stages.Validation = "Failed"
+                throw "User wave $waveId validation failed."
+            }
+
+            $waveState.Stages.Validation = "Completed"
+
+            if ([bool]$config.Defaults.FinalUserOuRelocationEnabled) {
+                $waveState.Stages.FinalOuRelocation = "Running"
+                Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+                Invoke-StageScript -ScriptPath (Join-Path $node.ScriptRoot "15-Run-UserFinalOuRelocation.ps1") -Arguments @{
+                    ConfigPath = $ConfigPath
+                    InventoryPath = $node.InventoryFiles.Merged
+                    RunId = $run.RunId
+                }
+
+                $waveState.Stages.FinalOuRelocation = "Completed"
+            }
+            else {
+                $waveState.Stages.FinalOuRelocation = "Skipped"
+            }
+
+            $waveState.Status = "Completed"
+            $waveState.CompletedUtc = (Get-Date).ToUniversalTime().ToString("o")
+            $waveState.LastError = ""
+            Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+            Write-SuiteLog -LogPath $logPath -Level SUCCESS -Message "User wave $waveId completed"
+        }
+        catch {
+            $waveState.Status = "Failed"
+            $waveState.LastError = $_.Exception.Message
+            Save-RunState -State $state -RunStatePath $run.RunStatePath
+            throw
+        }
+    }
+
+    $state.Status = "Completed"
+    Save-RunState -State $state -RunStatePath $run.RunStatePath
+}
+catch {
+    $state.Status = "Failed"
+    Save-RunState -State $state -RunStatePath $run.RunStatePath
+    Write-SuiteLog -LogPath $logPath -Level ERROR -Message $_.Exception.Message
+    throw
+}
+
+
+------------------------------------------------------------------------------------------------------------------------
+FILE: C:\AD-MigrationSuite\Orchestrators\99-Run-GroupMigrationOrchestrator.ps1
+------------------------------------------------------------------------------------------------------------------------
+param(
+    [ValidateSet("Full","Resume","RetryFailed","PlanOnly")]
+    [string]$RunMode = "Full",
+    [string]$ConfigPath = "C:\AD-MigrationSuite\Config\IdentityMigrationSuiteConfig.json",
+    [string]$RunId = "",
+    [string]$Wave = "",
+    [switch]$StartFresh
+)
+
+$ErrorActionPreference = "Stop"
+Import-Module "C:\AD-MigrationSuite\Shared\MigrationSuite.Common.psm1" -Force
+
+function Get-ResumableRunId {
+    param(
+        [Parameter(Mandatory)][psobject]$Node,
+        [Parameter(Mandatory)][string]$RequestedRunMode,
+        [string]$ExplicitRunId,
+        [bool]$ForceFresh
+    )
+
+    if ($ForceFresh -or -not [string]::IsNullOrWhiteSpace($ExplicitRunId) -or $RequestedRunMode -eq "PlanOnly") {
+        return ""
+    }
+
+    $latestStateFile = Get-ChildItem -Path $Node.RunRoot -Recurse -Filter "run-state.json" -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending |
+        Select-Object -First 1
+
+    if ($null -eq $latestStateFile) {
+        return ""
+    }
+
+    $latestState = Get-Content -Path $latestStateFile.FullName -Raw | ConvertFrom-Json
+
+    return [string]$latestState.RunId
+}
+$config = Get-IdentityMigrationConfig -ConfigPath $ConfigPath
+$node = $config.GroupMigration
+
+$resumeRunId = Get-ResumableRunId -Node $node -RequestedRunMode $RunMode -ExplicitRunId $RunId -ForceFresh $StartFresh.IsPresent
+if (-not [string]::IsNullOrWhiteSpace($resumeRunId)) {
+    $RunId = $resumeRunId
+}
+
+$run = New-IdentityRunContext -RootNode $node -RunId $RunId
+$logPath = Join-Path $run.LogRoot "99-Run-GroupMigrationOrchestrator.log"
+$state = Initialize-RunState -RunStatePath $run.RunStatePath -RunId $run.RunId -RunMode $RunMode
+
+if (-not [string]::IsNullOrWhiteSpace($resumeRunId)) {
+    Write-SuiteLog -LogPath $logPath -Level WARN -Message "Resuming prior group run-state RunId=$resumeRunId"
+}
+
+Write-SuiteLog -LogPath $logPath -Message "Starting group orchestrator RunId=$($run.RunId) RunMode=$RunMode StartFresh=$($StartFresh.IsPresent)"
+
+try {
+    if (-not (Test-Path $node.InventoryFiles.Generated) -and [bool]$config.Defaults.AutoDiscoverIfGeneratedMissing) {
+        Invoke-StageScript -ScriptPath (Join-Path $node.ScriptRoot "07-Discover-SourceGroupsInventory.ps1") -Arguments @{ ConfigPath = $ConfigPath }
+    }
+
+    $state.GlobalStages.Discovery = "Completed"
+    Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+    Invoke-StageScript -ScriptPath (Join-Path $node.ScriptRoot "08-Merge-GroupMigrationInventory.ps1") -Arguments @{ ConfigPath = $ConfigPath }
+    $state.GlobalStages.Merge = "Completed"
+    Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+    Invoke-StageScript -ScriptPath (Join-Path $node.ScriptRoot "10-Plan-GroupMigrationWaves.ps1") -Arguments @{ ConfigPath = $ConfigPath }
+    $state.GlobalStages.Planning = "Completed"
+    Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+    if ($RunMode -eq "PlanOnly") {
+        $state.Status = "Completed"
+        Save-RunState -State $state -RunStatePath $run.RunStatePath
+        Write-SuiteLog -LogPath $logPath -Level SUCCESS -Message "PlanOnly completed successfully"
+        exit 0
+    }
+
+    $merged = @(Import-Csv $node.InventoryFiles.Merged | Where-Object { $_.InScope -eq "True" })
+    if (-not $merged) {
+        throw "No in-scope groups found in merged inventory."
+    }
+
+    $waves = if ($Wave) {
+        @($merged | Where-Object { $_.Wave -eq $Wave } | Group-Object Wave)
+    }
+    else {
+        @($merged | Group-Object Wave | Sort-Object Name)
+    }
+
+    if (-not $waves) {
+        throw "No group waves found to execute."
+    }
+
+    foreach ($waveGroup in $waves) {
+        $waveId = $waveGroup.Name
+        $waveState = Get-WaveState -State $state -WaveId $waveId
+
+        if (-not $StartFresh.IsPresent) {
+            if ($RunMode -in @("Full","Resume","RetryFailed") -and $waveState.Status -eq "Completed") {
+                Write-SuiteLog -LogPath $logPath -Level WARN -Message "Skipping already completed group wave $waveId"
+                continue
+            }
+        }
+
+        $waveState.Status = "Running"
+        if ([string]::IsNullOrWhiteSpace($waveState.StartedUtc)) {
+            $waveState.StartedUtc = (Get-Date).ToUniversalTime().ToString("o")
+        }
+        $waveState.LastError = ""
+        Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+        $paths = Get-WaveArtifactPaths -WaveRoot $node.WaveArtifactRoot -ObjectPrefix "groups" -WaveId $waveId
+
+        try {
+            $waveState.Stages.Precheck = "Running"
+            Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+            Invoke-StageScript -ScriptPath (Join-Path $node.ScriptRoot "11-Test-GroupMigrationWavePrechecks.ps1") -Arguments @{
+                ConfigPath = $ConfigPath
+                WaveCsvPath = $paths.ReadyCsv
+                RunId = $run.RunId
+            }
+
+            $precheckPath = Join-Path $node.ResultRoot ("GroupWave-PrecheckResults-" + $run.RunId + ".csv")
+            $precheckRows = @(Import-Csv $precheckPath)
+            Update-InventoryStatusRows -InventoryPath $node.InventoryFiles.Merged -StatusRows $precheckRows -KeyName "SamAccountName" -StageName "Precheck" -RunId $run.RunId
+
+            if (@($precheckRows | Where-Object { $_.ExecutionAction -eq "RerouteToIsolatedOu" }).Count -gt 0) {
+                Invoke-StageScript -ScriptPath "C:\AD-MigrationSuite\Shared\04-Ensure-IsolatedLandingOus.ps1" -Arguments @{
+                    Mode = "Group"
+                    ConfigPath = $ConfigPath
+                    RunId = $run.RunId
+                }
+            }
+
+            if (@($precheckRows | Where-Object { $_.FinalStatus -notin @("PrecheckPassed","PrecheckSkipped") }).Count -gt 0) {
+                $waveState.Stages.Precheck = "Failed"
+                throw "Group wave $waveId precheck failed."
+            }
+
+            $waveState.Stages.Precheck = "Completed"
+            Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+            $waveState.Stages.Admt = "Running"
+            Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+            Invoke-StageScript -ScriptPath (Join-Path $node.ScriptRoot "12-Run-AdmtGroupMigrationWave.ps1") -Arguments @{
+                ConfigPath = $ConfigPath
+                WaveId = $waveId
+                BatchFolderPath = $paths.BatchFolder
+                RunId = $run.RunId
+            }
+
+            $outcomePath = Join-Path $node.ResultRoot ("GroupAdmt-" + $run.RunId + "\group-batch-outcomes.csv")
+            Assert-PathExists -Path $outcomePath -Description "Group ADMT outcome file"
+
+            $admtRows = @(Import-Csv $outcomePath)
+            Update-InventoryStatusRows -InventoryPath $node.InventoryFiles.Merged -StatusRows $admtRows -KeyName "SamAccountName" -StageName "Admt" -RunId $run.RunId
+
+            if (@($admtRows | Where-Object { $_.FinalStatus -ne "AdmtTranslated" }).Count -gt 0) {
+                $waveState.Stages.Admt = "Failed"
+                throw "Group wave $waveId ADMT outcome failures detected."
+            }
+
+            $waveState.Stages.Admt = "Completed"
+            Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+            $waveState.Stages.Validation = "Running"
+            Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+            Invoke-StageScript -ScriptPath (Join-Path $node.ScriptRoot "13-Test-GroupMigrationWaveValidation.ps1") -Arguments @{
+                ConfigPath = $ConfigPath
+                WaveCsvPath = $paths.ReadyCsv
+                RunId = $run.RunId
+            }
+
+            $validationPath = Join-Path $node.ResultRoot ("GroupWave-ValidationResults-" + $run.RunId + ".csv")
+            $validationRows = @(Import-Csv $validationPath)
+            Update-InventoryStatusRows -InventoryPath $node.InventoryFiles.Merged -StatusRows $validationRows -KeyName "SamAccountName" -StageName "Validation" -RunId $run.RunId
+
+            if (@($validationRows | Where-Object { $_.FinalStatus -ne "Validated" }).Count -gt 0) {
+                $waveState.Stages.Validation = "Failed"
+                throw "Group wave $waveId validation failed."
+            }
+
+            $waveState.Stages.Validation = "Completed"
+
+            if ([bool]$config.Defaults.FinalGroupOuRelocationEnabled) {
+                $waveState.Stages.FinalOuRelocation = "Running"
+                Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+                Invoke-StageScript -ScriptPath (Join-Path $node.ScriptRoot "14-Run-GroupFinalOuRelocation.ps1") -Arguments @{
+                    ConfigPath = $ConfigPath
+                    InventoryPath = $node.InventoryFiles.Merged
+                    RunId = $run.RunId
+                }
+
+                $waveState.Stages.FinalOuRelocation = "Completed"
+            }
+            else {
+                $waveState.Stages.FinalOuRelocation = "Skipped"
+            }
+
+            $waveState.Status = "Completed"
+            $waveState.CompletedUtc = (Get-Date).ToUniversalTime().ToString("o")
+            $waveState.LastError = ""
+            Save-RunState -State $state -RunStatePath $run.RunStatePath
+
+            Write-SuiteLog -LogPath $logPath -Level SUCCESS -Message "Group wave $waveId completed"
+        }
+        catch {
+            $waveState.Status = "Failed"
+            $waveState.LastError = $_.Exception.Message
+            Save-RunState -State $state -RunStatePath $run.RunStatePath
+            throw
+        }
+    }
+
+    $state.Status = "Completed"
+    Save-RunState -State $state -RunStatePath $run.RunStatePath
+}
+catch {
+    $state.Status = "Failed"
+    Save-RunState -State $state -RunStatePath $run.RunStatePath
+    Write-SuiteLog -LogPath $logPath -Level ERROR -Message $_.Exception.Message
+    throw
+}
+
+
+========================================================================================================================
+FOLDER: C:\AD-MigrationSuite\User-Migration\Scripts
+========================================================================================================================
+
+------------------------------------------------------------------------------------------------------------------------
+FILE: C:\AD-MigrationSuite\User-Migration\Scripts\11-Test-UserMigrationWavePrechecks.ps1
+------------------------------------------------------------------------------------------------------------------------
+param(
+    [string]$ConfigPath = "C:\AD-MigrationSuite\Config\IdentityMigrationSuiteConfig.json",
+    [Parameter(Mandatory)][string]$WaveCsvPath,
+    [string]$RunId = ""
+)
+
+$ErrorActionPreference = "Stop"
+Import-Module "C:\AD-MigrationSuite\Shared\MigrationSuite.Common.psm1" -Force
+
+$config = Get-IdentityMigrationConfig -ConfigPath $ConfigPath
+$node = $config.UserMigration
+$run = New-IdentityRunContext -RootNode $node -RunId $RunId
+$logPath = Join-Path $run.LogRoot "11-Test-UserMigrationWavePrechecks.log"
+
+Assert-PathExists -Path $WaveCsvPath -Description "User wave CSV"
+Assert-PathExists -Path $config.CredentialFiles.TargetDirectoryAdmin -Description "Target directory credential"
+Assert-PathExists -Path $config.CredentialFiles.SourceDirectoryRead -Description "Source credential"
+
+$targetCred = Import-Clixml -Path $config.CredentialFiles.TargetDirectoryAdmin
+$sourceCred = Import-Clixml -Path $config.CredentialFiles.SourceDirectoryRead
+$rows = @(Import-Csv $WaveCsvPath)
+$isolatedEnabled = [bool](Get-ConfigDefault -Config $config -Name "UserIsolationEnabled" -Fallback $true)
+
+Write-SuiteLog -LogPath $logPath -Message "Starting user wave precheck for $($rows.Count) row(s)"
+
+$results = foreach ($row in $rows) {
+    $sam = [string]$row.SamAccountName
+    $notes = @()
+    $targetOuOk = $false
+    $admtReachable = $false
+    $targetReachable = $false
+    $sourcePesReachable = $false
+    $pesServiceExists = $false
+    $sourceUserFound = $false
+    $finalStatus = "Unknown"
+
+    $landingOu = [string]$config.UserMigration.Admt.UserLandingOuDn
+    $landingOuCanonical = [string]$config.UserMigration.Admt.UserLandingOuCanonical
+    $conflictType = ""
+    $conflictObjectDn = ""
+    $executionAction = ""
+    $previouslyMigratedByWorkflow = if ($row.PreviouslyMigratedByWorkflow -eq "True") { "True" } else { "False" }
+    $isolationApplied = "False"
+
+    try {
+        $targetReachable = Test-TrustedWsManEndpoint -ComputerName $config.TargetDirectoryExecutionHostIp -LogPath $logPath
+    }
+    catch {
+        $notes += $_.Exception.Message
+    }
+
+    try {
+        $admtReachable = Test-TrustedWsManEndpoint -ComputerName $config.AdmtServerIp -LogPath $logPath
+    }
+    catch {
+        $notes += $_.Exception.Message
+    }
+
+    try {
+        $sourcePesReachable = Test-TrustedWsManEndpoint -ComputerName $config.SourcePesHostIp -LogPath $logPath
+    }
+    catch {
+        $notes += $_.Exception.Message
+    }
+
+    try {
+        $targetOuOk = Invoke-TrustedRemoteCommand -ComputerName $config.TargetDirectoryExecutionHostIp -Credential $targetCred -LogPath $logPath -ArgumentList @(
+            $config.TargetDomainFqdn,
+            $landingOu
+        ) -ScriptBlock {
+            param(
+                [string]$TargetDomainFqdn,
+                [string]$LandingOuDn
+            )
+
+            Import-Module ActiveDirectory -ErrorAction Stop
+            [bool](Get-ADOrganizationalUnit -Server $TargetDomainFqdn -Identity $LandingOuDn -ErrorAction SilentlyContinue)
+        }
+
+        if (-not $targetOuOk) {
+            $notes += "Landing OU not found: $landingOu"
+        }
+    }
+    catch {
+        $notes += $_.Exception.Message
+    }
+
+    try {
+        $pesServiceExists = Invoke-TrustedRemoteCommand -ComputerName $config.SourcePesHostIp -Credential $sourceCred -LogPath $logPath -ScriptBlock {
+            [bool](Get-Service PesSvc -ErrorAction SilentlyContinue)
+        }
+
+        if (-not $pesServiceExists) {
+            $notes += "PesSvc not found on source PES host"
+        }
+    }
+    catch {
+        $notes += $_.Exception.Message
+    }
+
+    $sourceUser = $null
+    try {
+        $sourceUser = Invoke-TrustedRemoteCommand -ComputerName $config.SourceDirectoryExecutionHostIp -Credential $sourceCred -LogPath $logPath -ArgumentList @(
+            $config.SourceDomainFqdn,
+            $sam
+        ) -ScriptBlock {
+            param(
+                [string]$SourceDomainFqdn,
+                [string]$SamAccountName
+            )
+
+            Import-Module ActiveDirectory -ErrorAction Stop
+            $u = Get-ADUser -Server $SourceDomainFqdn -Identity $SamAccountName -Properties Name, SamAccountName, UserPrincipalName, DistinguishedName -ErrorAction SilentlyContinue
+
+            if ($null -eq $u) {
+                return $null
+            }
+
+            [pscustomobject]@{
+                Name = $u.Name
+                SamAccountName = $u.SamAccountName
+                UserPrincipalName = $u.UserPrincipalName
+                DistinguishedName = $u.DistinguishedName
+            }
+        }
+
+        $sourceUserFound = ($null -ne $sourceUser)
+        if (-not $sourceUserFound) {
+            $notes += "Source user not found: $sam"
+        }
+    }
+    catch {
+        $notes += $_.Exception.Message
+    }
+
+    if ($targetReachable -and $targetOuOk -and $sourceUserFound) {
+        try {
+            $collision = Invoke-TrustedRemoteCommand -ComputerName $config.TargetDirectoryExecutionHostIp -Credential $targetCred -LogPath $logPath -ArgumentList @(
+                $config.TargetDomainFqdn,
+                $landingOu,
+                $sourceUser.Name,
+                $sourceUser.SamAccountName,
+                $sourceUser.UserPrincipalName
+            ) -ScriptBlock {
+                param(
+                    [string]$TargetDomainFqdn,
+                    [string]$LandingOuDn,
+                    [string]$SourceName,
+                    [string]$SourceSam,
+                    [string]$SourceUpn
+                )
+
+                Import-Module ActiveDirectory -ErrorAction Stop
+
+                $samMatch = Get-ADUser -Server $TargetDomainFqdn -Filter "SamAccountName -eq '$SourceSam'" -SearchBase ((Get-ADDomain -Server $TargetDomainFqdn).DistinguishedName) -Properties Name, SamAccountName, UserPrincipalName, DistinguishedName -ErrorAction SilentlyContinue
+                $cnMatch = Get-ADUser -Server $TargetDomainFqdn -LDAPFilter "(cn=$SourceName)" -SearchBase $LandingOuDn -Properties Name, SamAccountName, UserPrincipalName, DistinguishedName -ErrorAction SilentlyContinue
+                $upnMatch = $null
+
+                if (-not [string]::IsNullOrWhiteSpace($SourceUpn)) {
+                    $upnMatch = Get-ADUser -Server $TargetDomainFqdn -Filter "UserPrincipalName -eq '$SourceUpn'" -SearchBase ((Get-ADDomain -Server $TargetDomainFqdn).DistinguishedName) -Properties Name, SamAccountName, UserPrincipalName, DistinguishedName -ErrorAction SilentlyContinue
+                }
+
+                [pscustomobject]@{
+                    SamMatchFound = [bool]($null -ne $samMatch)
+                    SamMatchDistinguishedName = if ($null -ne $samMatch) { $samMatch.DistinguishedName } else { "" }
+                    CnMatchFound = [bool]($null -ne $cnMatch)
+                    CnMatchSamAccountName = if ($null -ne $cnMatch) { $cnMatch.SamAccountName } else { "" }
+                    CnMatchDistinguishedName = if ($null -ne $cnMatch) { $cnMatch.DistinguishedName } else { "" }
+                    UpnMatchFound = [bool]($null -ne $upnMatch)
+                    UpnMatchSamAccountName = if ($null -ne $upnMatch) { $upnMatch.SamAccountName } else { "" }
+                    UpnMatchDistinguishedName = if ($null -ne $upnMatch) { $upnMatch.DistinguishedName } else { "" }
+                }
+            }
+
+            if ($collision.CnMatchFound -and ($collision.CnMatchSamAccountName -ne $sourceUser.SamAccountName)) {
+                $conflictType = "TargetLandingOuCnConflict"
+                $conflictObjectDn = $collision.CnMatchDistinguishedName
+            }
+            elseif ($collision.UpnMatchFound -and ($collision.UpnMatchSamAccountName -ne $sourceUser.SamAccountName)) {
+                $conflictType = "TargetUpnConflict"
+                $conflictObjectDn = $collision.UpnMatchDistinguishedName
+            }
+            elseif ($collision.SamMatchFound -and ($collision.SamMatchDistinguishedName -notmatch [regex]::Escape($landingOu))) {
+                $conflictType = "TargetSamAccountNameConflict"
+                $conflictObjectDn = $collision.SamMatchDistinguishedName
+            }
+
+            if (Test-MeaningfulValue -Value $conflictType) {
+                if ($conflictType -eq "TargetSamAccountNameConflict") {
+                    if ($previouslyMigratedByWorkflow -eq "True") {
+                        $executionAction = "SkipAlreadyMigrated"
+                        $finalStatus = "PrecheckSkipped"
+                        $notes += "Previously migrated by workflow. Skipping due to $conflictType at '$conflictObjectDn'"
+                    }
+                    else {
+                        $executionAction = "FailConflict"
+                        $finalStatus = "PrecheckFailed"
+                        $notes += "SamAccountName conflict detected ($conflictType) at '$conflictObjectDn'"
+                    }
+                }
+                elseif ($conflictType -in @("TargetLandingOuCnConflict", "TargetUpnConflict")) {
+                    if ($isolatedEnabled) {
+                        $executionAction = "RerouteToIsolatedOu"
+                        $landingOu = [string]$config.UserMigration.Admt.UserIsolatedLandingOuDn
+                        $landingOuCanonical = [string]$config.UserMigration.Admt.UserIsolatedLandingOuCanonical
+                        $isolationApplied = "True"
+                        $finalStatus = "PrecheckPassed"
+                        $notes += "Conflict detected ($conflictType). Redirecting to isolated OU '$landingOu'"
+                    }
+                    else {
+                        $executionAction = "FailConflict"
+                        $finalStatus = "PrecheckFailed"
+                        $notes += "Conflict detected ($conflictType) at '$conflictObjectDn'"
+                    }
+                }
+            }
+        }
+        catch {
+            $notes += $_.Exception.Message
+        }
+    }
+
+    if ($finalStatus -eq "Unknown") {
+        if ($targetReachable -and $admtReachable -and $sourcePesReachable -and $targetOuOk -and $pesServiceExists -and $sourceUserFound) {
+            $finalStatus = "PrecheckPassed"
+            $executionAction = "ExecuteNormally"
+        }
+        else {
+            $finalStatus = "PrecheckFailed"
+            if (-not (Test-MeaningfulValue -Value $executionAction)) {
+                $executionAction = "FailPrecheck"
+            }
+        }
+    }
+
+    [pscustomobject]@{
+        SamAccountName = $sam
+        FinalStatus = $finalStatus
+        Notes = ($notes -join "; ")
+        LandingOU = $landingOu
+        LandingOUCanonical = $landingOuCanonical
+        ConflictType = $conflictType
+        ConflictObjectDn = $conflictObjectDn
+        ExecutionAction = $executionAction
+        PreviouslyMigratedByWorkflow = $previouslyMigratedByWorkflow
+        IsolationApplied = $isolationApplied
+    }
+}
+
+$resultPath = Join-Path $node.ResultRoot ("UserWave-PrecheckResults-" + $run.RunId + ".csv")
+$results | Export-Csv -Path $resultPath -NoTypeInformation -Encoding UTF8
+Write-SuiteLog -LogPath $logPath -Level SUCCESS -Message "User precheck results written to $resultPath"
+$results | Format-Table -AutoSize
+
+
+------------------------------------------------------------------------------------------------------------------------
+FILE: C:\AD-MigrationSuite\User-Migration\Scripts\12-Run-AdmtUserMigrationWave.ps1
+------------------------------------------------------------------------------------------------------------------------
+param(
+    [string]$ConfigPath = "C:\AD-MigrationSuite\Config\IdentityMigrationSuiteConfig.json",
+    [Parameter(Mandatory)][string]$WaveId,
+    [Parameter(Mandatory)][string]$BatchFolderPath,
+    [string]$RunId = ""
+)
+
+$ErrorActionPreference = "Stop"
+Import-Module "C:\AD-MigrationSuite\Shared\MigrationSuite.Common.psm1" -Force
+
+$config = Get-IdentityMigrationConfig -ConfigPath $ConfigPath
+$node = $config.UserMigration
+$run = New-IdentityRunContext -RootNode $node -RunId $RunId
+$logPath = Join-Path $run.LogRoot "12-Run-AdmtUserMigrationWave.log"
+
+Assert-PathExists -Path $BatchFolderPath -Description "User batch folder"
+Assert-PathExists -Path $config.CredentialFiles.AdmtAdmin -Description "ADMT credential"
+Assert-PathExists -Path $node.InventoryFiles.Merged -Description "Merged user inventory"
+
+$admtCred = Import-Clixml -Path $config.CredentialFiles.AdmtAdmin
+$workerLocalPath = Join-Path $node.ScriptRoot "12a-Run-AdmtUserMigrationOnAdmtServer.ps1"
+Assert-PathExists -Path $workerLocalPath -Description "User ADMT worker script"
+
+Write-SuiteLog -LogPath $logPath -Message "Preparing ADMT user wave $WaveId"
+
+$mergedRows = @(Import-Csv $node.InventoryFiles.Merged | Where-Object { $_.Wave -eq $WaveId })
+$inventoryMap = @{}
+foreach ($row in $mergedRows) {
+    if ([string]::IsNullOrWhiteSpace($row.SamAccountName)) {
+        continue
+    }
+
+    $inventoryMap[$row.SamAccountName.Trim().ToUpperInvariant()] = $row
+}
+
+$precheckMap = @{}
+$precheckPath = Join-Path $node.ResultRoot ("UserWave-PrecheckResults-" + $run.RunId + ".csv")
+
+if (Test-Path $precheckPath) {
+    foreach ($precheckRow in @(Import-Csv $precheckPath)) {
+        if ([string]::IsNullOrWhiteSpace($precheckRow.SamAccountName)) {
+            continue
+        }
+
+        $precheckMap[$precheckRow.SamAccountName.Trim().ToUpperInvariant()] = [pscustomobject]@{
+            SamAccountName = $precheckRow.SamAccountName
+            PrecheckStatus = $precheckRow.FinalStatus
+            LandingOUCanonical = $precheckRow.LandingOUCanonical
+        }
+    }
+}
+
+$batchFiles = @(Get-ChildItem -Path $BatchFolderPath -Filter "users-batch-*.txt" -File | Sort-Object Name)
+if (-not $batchFiles) {
+    throw "No user batch files found in $BatchFolderPath"
+}
+
+$bucketInputRoot = Join-Path $run.RunRoot ("UserWave-" + $WaveId + "-BucketInputs")
+if (Test-Path $bucketInputRoot) {
+    Remove-Item -Path $bucketInputRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+New-Item -Path $bucketInputRoot -ItemType Directory -Force | Out-Null
+
+$bucketMap = @{}
+$bucketOrder = New-Object System.Collections.Generic.List[string]
+$defaultCanonical = [string]$node.Admt.UserLandingOuCanonical
+$bucketIndex = 0
+
+foreach ($batchFile in $batchFiles) {
+    $members = @(Get-Content $batchFile.FullName | Where-Object { $_ -and $_.Trim() } | ForEach-Object { $_.Trim() })
+    $membersByCanonical = @{}
+
+    foreach ($sam in $members) {
+        $key = $sam.Trim().ToUpperInvariant()
+        $row = $null
+        if ($inventoryMap.ContainsKey($key)) {
+            $row = $inventoryMap[$key]
+        }
+
+        $effectivePrecheck = $null
+        if ($precheckMap.ContainsKey($key)) {
+            $effectivePrecheck = $precheckMap[$key]
+        }
+
+        if ($null -ne $effectivePrecheck -and $effectivePrecheck.PrecheckStatus -eq "PrecheckSkipped") {
+            continue
+        }
+
+        $landingCanonical = $defaultCanonical
+        if ($null -ne $effectivePrecheck -and (Test-MeaningfulValue -Value $effectivePrecheck.LandingOUCanonical)) {
+            $landingCanonical = [string]$effectivePrecheck.LandingOUCanonical
+        }
+        elseif ($null -ne $row -and (Test-MeaningfulValue -Value $row.LandingOUCanonical)) {
+            $landingCanonical = [string]$row.LandingOUCanonical
+        }
+
+        if (-not $membersByCanonical.ContainsKey($landingCanonical)) {
+            $membersByCanonical[$landingCanonical] = New-Object System.Collections.Generic.List[string]
+        }
+
+        $membersByCanonical[$landingCanonical].Add($sam)
+    }
+
+    foreach ($landingCanonical in $membersByCanonical.Keys) {
+        if (-not $bucketMap.ContainsKey($landingCanonical)) {
+            $bucketIndex++
+            $bucketId = ("bucket-{0:D3}" -f $bucketIndex)
+            $localBucketFolder = Join-Path $bucketInputRoot $bucketId
+            New-Item -Path $localBucketFolder -ItemType Directory -Force | Out-Null
+
+            $bucketMap[$landingCanonical] = [pscustomobject]@{
+                BucketId = $bucketId
+                LandingCanonical = $landingCanonical
+                LocalFolder = $localBucketFolder
+                RemoteRunRoot = Join-Path $node.Admt.RemoteRunRoot ($run.RunId + "-" + $bucketId)
+                RemoteBatchRoot = Join-Path (Join-Path $node.Admt.RemoteRunRoot ($run.RunId + "-" + $bucketId)) "Batches"
+                RemoteSummaryPath = Join-Path (Join-Path $node.Admt.RemoteRunRoot ($run.RunId + "-" + $bucketId)) "worker-summary.json"
+            }
+
+            $bucketOrder.Add($landingCanonical) | Out-Null
+        }
+
+                $targetFileName = $batchFile.Name
+        if ($landingCanonical -ne $defaultCanonical) {
+            $targetFileName = ([System.IO.Path]::GetFileNameWithoutExtension($batchFile.Name) + "-isolated.txt")
+        }
+
+        $targetFile = Join-Path $bucketMap[$landingCanonical].LocalFolder $targetFileName
+        $membersByCanonical[$landingCanonical] | Set-Content -Path $targetFile -Encoding UTF8
+    }
+}
+
+if ($bucketOrder.Count -eq 0) {
+    $localResultRoot = Join-Path $node.ResultRoot ("UserAdmt-" + $run.RunId)
+    New-Item -Path $localResultRoot -ItemType Directory -Force | Out-Null
+
+    @() | Export-Csv -Path (Join-Path $localResultRoot "user-batch-outcomes.csv") -NoTypeInformation -Encoding UTF8
+    @() | Export-Csv -Path (Join-Path $localResultRoot "user-password-remediation.csv") -NoTypeInformation -Encoding UTF8
+
+    [ordered]@{
+        RunId = $run.RunId
+        FinalStatus = "AdmtTranslated"
+        FailedObjectCount = 0
+        MissingObjectCount = 0
+        RemediationFailedCount = 0
+        OutcomeFile = (Join-Path $localResultRoot "user-batch-outcomes.csv")
+        RemediationFile = (Join-Path $localResultRoot "user-password-remediation.csv")
+        StdOutFile = (Join-Path $localResultRoot "user-admt-stdout.log")
+        StdErrFile = (Join-Path $localResultRoot "user-admt-stderr.log")
+        EventFile = (Join-Path $localResultRoot "user-admt-events.csv")
+    } | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $localResultRoot "worker-summary.json") -Encoding UTF8
+
+    Write-SuiteLog -LogPath $logPath -Level SUCCESS -Message "No executable user rows remained after precheck filtering."
+    return
+}
+
+$session = $null
+
+try {
+    $session = New-TrustedRemoteSession -ComputerName $config.AdmtServerIp -Credential $admtCred -LogPath $logPath
+
+    $localResultRoot = Join-Path $node.ResultRoot ("UserAdmt-" + $run.RunId)
+    New-Item -Path $localResultRoot -ItemType Directory -Force | Out-Null
+
+    $combinedOutcomeRows = @()
+    $combinedRemediationRows = @()
+    $combinedStdOut = Join-Path $localResultRoot "user-admt-stdout.log"
+    $combinedStdErr = Join-Path $localResultRoot "user-admt-stderr.log"
+    $combinedEvents = Join-Path $localResultRoot "user-admt-events.csv"
+    $combinedSummary = Join-Path $localResultRoot "worker-summary.json"
+    $combinedOutcome = Join-Path $localResultRoot "user-batch-outcomes.csv"
+    $combinedRemediation = Join-Path $localResultRoot "user-password-remediation.csv"
+
+    @($combinedStdOut, $combinedStdErr, $combinedEvents, $combinedSummary, $combinedOutcome, $combinedRemediation) | ForEach-Object {
+        if (Test-Path $_) {
+            Remove-Item -Path $_ -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    foreach ($landingCanonical in $bucketOrder) {
+        $bucket = $bucketMap[$landingCanonical]
+        $remoteWorkerScript = Join-Path $node.Admt.RemoteScriptRoot $node.Admt.WorkerScriptName
+        $launcherPath = Join-Path $bucket.RemoteRunRoot "launch-user-worker.cmd"
+
+        Invoke-Command -Session $session -ArgumentList @(
+            $node.Admt.RemoteScriptRoot,
+            $bucket.RemoteRunRoot,
+            $bucket.RemoteBatchRoot
+        ) -ScriptBlock {
+            param($ScriptRoot, $RunRoot, $BatchRoot)
+
+            New-Item -Path $ScriptRoot -ItemType Directory -Force | Out-Null
+            New-Item -Path $RunRoot -ItemType Directory -Force | Out-Null
+            New-Item -Path $BatchRoot -ItemType Directory -Force | Out-Null
+        } -ErrorAction Stop
+
+        Invoke-Command -Session $session -ArgumentList @(
+            $bucket.RemoteSummaryPath,
+            (Join-Path $bucket.RemoteRunRoot "user-batch-outcomes.csv"),
+            (Join-Path $bucket.RemoteRunRoot "user-password-remediation.csv"),
+            (Join-Path $bucket.RemoteRunRoot "user-admt-stdout.log"),
+            (Join-Path $bucket.RemoteRunRoot "user-admt-stderr.log"),
+            (Join-Path $bucket.RemoteRunRoot "user-admt-events.csv"),
+            (Join-Path $bucket.RemoteRunRoot "user-worker-transcript.log"),
+            $bucket.RemoteBatchRoot
+        ) -ScriptBlock {
+            param($SummaryPath, $OutcomePath, $RemediationPath, $StdOutPath, $StdErrPath, $EventsPath, $TranscriptPath, $BatchRoot)
+
+            @($SummaryPath, $OutcomePath, $RemediationPath, $StdOutPath, $StdErrPath, $EventsPath, $TranscriptPath) | ForEach-Object {
+                if (Test-Path $_) {
+                    Remove-Item -Path $_ -Force -ErrorAction SilentlyContinue
+                }
+            }
+
+            if (Test-Path $BatchRoot) {
+                Get-ChildItem -Path $BatchRoot -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+            }
+        } -ErrorAction Stop
+
+        Copy-Item -Path $workerLocalPath -Destination $remoteWorkerScript -ToSession $session -Force
+
+        $bucketBatchFiles = @(Get-ChildItem -Path $bucket.LocalFolder -File | Sort-Object Name)
+        foreach ($bucketBatchFile in $bucketBatchFiles) {
+            Copy-Item -Path $bucketBatchFile.FullName -Destination (Join-Path $bucket.RemoteBatchRoot $bucketBatchFile.Name) -ToSession $session -Force
+        }
+
+        Invoke-Command -Session $session -ArgumentList @(
+            $launcherPath,
+            $remoteWorkerScript,
+            $run.RunId,
+            $bucket.RemoteBatchRoot,
+            $config.SourceDomainFqdn,
+            $config.TargetDomainFqdn,
+            $config.SourcePesHostFqdn,
+            $bucket.LandingCanonical,
+            $config.SourceDomainControllerFqdn,
+            $config.TargetDomainControllerFqdn
+        ) -ScriptBlock {
+            param($LauncherPath, $WorkerScript, $RunId, $RemoteBatchRoot, $SourceDomainFqdn, $TargetDomainFqdn, $SourcePesHostFqdn, $LandingOuCanonical, $SourceDc, $TargetDc)
+
+$cmd = @"
+@echo off
+powershell.exe -ExecutionPolicy Bypass -File "$WorkerScript" -RunId "$RunId" -BatchFolderPath "$RemoteBatchRoot" -SourceDomainFqdn "$SourceDomainFqdn" -TargetDomainFqdn "$TargetDomainFqdn" -SourcePesHostFqdn "$SourcePesHostFqdn" -LandingOuCanonical "$LandingOuCanonical" -SourceDomainControllerFqdn "$SourceDc" -TargetDomainControllerFqdn "$TargetDc"
+exit /b %errorlevel%
+"@
+            Set-Content -Path $LauncherPath -Value $cmd -Encoding ASCII
+        } -ErrorAction Stop
+
+        Invoke-Command -Session $session -ArgumentList @(
+            $node.Admt.ScheduledTaskName,
+            $launcherPath,
+            $admtCred
+        ) -ScriptBlock {
+            param($TaskName, $LauncherPath, [pscredential]$TaskCredential)
+
+            try {
+                Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+            }
+            catch {
+            }
+
+            $taskUser = $TaskCredential.UserName
+            if ([string]::IsNullOrWhiteSpace($taskUser)) {
+                $net = $TaskCredential.GetNetworkCredential()
+                $taskUser = "$($net.Domain)\$($net.UserName)"
+            }
+
+            $taskPassword = $TaskCredential.GetNetworkCredential().Password
+
+            $action = New-ScheduledTaskAction -Execute $LauncherPath
+            $trigger = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(2))
+            $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 6)
+
+            Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -User $taskUser -Password $taskPassword -RunLevel Highest -Settings $settings -Force | Out-Null
+            Start-ScheduledTask -TaskName $TaskName
+        } -ErrorAction Stop
+
+        $deadline = (Get-Date).AddMinutes([int]$config.Defaults.TaskTimeoutMinutes)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds ([int]$config.Defaults.AdmtHeartbeatSeconds)
+
+            $exists = Invoke-Command -Session $session -ArgumentList $bucket.RemoteSummaryPath -ScriptBlock {
+                param($RemoteSummaryPath)
+                Test-Path $RemoteSummaryPath
+            } -ErrorAction Stop
+
+            if ($exists) {
+                break
+            }
+        }
+
+        $exists = Invoke-Command -Session $session -ArgumentList $bucket.RemoteSummaryPath -ScriptBlock {
+            param($RemoteSummaryPath)
+            Test-Path $RemoteSummaryPath
+        } -ErrorAction Stop
+
+        if (-not $exists) {
+            throw "Timed out waiting for user ADMT worker summary for landing target '$($bucket.LandingCanonical)'."
+        }
+
+        $bucketLocalRoot = Join-Path $localResultRoot $bucket.BucketId
+        New-Item -Path $bucketLocalRoot -ItemType Directory -Force | Out-Null
+
+        $artifactPairs = @(
+            @{ Remote = $bucket.RemoteSummaryPath; Local = (Join-Path $bucketLocalRoot "worker-summary.json") },
+            @{ Remote = (Join-Path $bucket.RemoteRunRoot "user-batch-outcomes.csv"); Local = (Join-Path $bucketLocalRoot "user-batch-outcomes.csv") },
+            @{ Remote = (Join-Path $bucket.RemoteRunRoot "user-password-remediation.csv"); Local = (Join-Path $bucketLocalRoot "user-password-remediation.csv") },
+            @{ Remote = (Join-Path $bucket.RemoteRunRoot "user-admt-stdout.log"); Local = (Join-Path $bucketLocalRoot "user-admt-stdout.log") },
+            @{ Remote = (Join-Path $bucket.RemoteRunRoot "user-admt-stderr.log"); Local = (Join-Path $bucketLocalRoot "user-admt-stderr.log") },
+            @{ Remote = (Join-Path $bucket.RemoteRunRoot "user-admt-events.csv"); Local = (Join-Path $bucketLocalRoot "user-admt-events.csv") }
+        )
+
+        foreach ($pair in $artifactPairs) {
+            try {
+                Copy-Item -Path $pair.Remote -Destination $pair.Local -FromSession $session -Force -ErrorAction Stop
+            }
+            catch {
+                try {
+                    $content = Invoke-Command -Session $session -ArgumentList $pair.Remote -ScriptBlock {
+                        param($Path)
+                        if (Test-Path $Path) { Get-Content -Path $Path -Raw } else { "" }
+                    } -ErrorAction Stop
+
+                    Set-Content -Path $pair.Local -Value $content -Encoding UTF8
+                }
+                catch {
+                }
+            }
+        }
+
+        $bucketOutcomePath = Join-Path $bucketLocalRoot "user-batch-outcomes.csv"
+        if (Test-Path $bucketOutcomePath) {
+            $combinedOutcomeRows += @(Import-Csv $bucketOutcomePath)
+        }
+
+        $bucketRemediationPath = Join-Path $bucketLocalRoot "user-password-remediation.csv"
+        if (Test-Path $bucketRemediationPath) {
+            $combinedRemediationRows += @(Import-Csv $bucketRemediationPath)
+        }
+
+        foreach ($textName in @("user-admt-stdout.log","user-admt-stderr.log")) {
+            $sourcePath = Join-Path $bucketLocalRoot $textName
+            $targetPath = if ($textName -eq "user-admt-stdout.log") { $combinedStdOut } else { $combinedStdErr }
+
+            if (Test-Path $sourcePath) {
+                Add-Content -Path $targetPath -Value ("===== {0} | {1} =====" -f $bucket.BucketId, $bucket.LandingCanonical)
+                Get-Content $sourcePath | Add-Content -Path $targetPath
+            }
+        }
+
+        $bucketEventsPath = Join-Path $bucketLocalRoot "user-admt-events.csv"
+        if (Test-Path $bucketEventsPath) {
+            $eventRows = @(Import-Csv $bucketEventsPath)
+            if ($eventRows.Count -gt 0) {
+                if (-not (Test-Path $combinedEvents)) {
+                    $eventRows | Export-Csv -Path $combinedEvents -NoTypeInformation -Encoding UTF8
+                }
+                else {
+                    $eventRows | Export-Csv -Path $combinedEvents -NoTypeInformation -Encoding UTF8 -Append
+                }
+            }
+        }
+    }
+
+    $combinedOutcomeRows | Export-Csv -Path $combinedOutcome -NoTypeInformation -Encoding UTF8
+    $combinedRemediationRows | Export-Csv -Path $combinedRemediation -NoTypeInformation -Encoding UTF8
+
+    $failed = @($combinedOutcomeRows | Where-Object { $_.FinalStatus -eq "AdmtFailed" }).Count
+    $missing = @($combinedOutcomeRows | Where-Object { $_.FinalStatus -eq "AdmtMissing" }).Count
+    $remediationFailures = @($combinedRemediationRows | Where-Object { $_.FinalStatus -eq "RemediationFailed" }).Count
+
+    $summary = [ordered]@{
+        RunId = $run.RunId
+        FinalStatus = if ($failed -eq 0 -and $missing -eq 0 -and $remediationFailures -eq 0) { "AdmtTranslated" } else { "AdmtFailed" }
+        FailedObjectCount = $failed
+        MissingObjectCount = $missing
+        RemediationFailedCount = $remediationFailures
+        OutcomeFile = $combinedOutcome
+        RemediationFile = $combinedRemediation
+        StdOutFile = $combinedStdOut
+        StdErrFile = $combinedStdErr
+        EventFile = $combinedEvents
+    }
+
+    $summary | ConvertTo-Json -Depth 6 | Set-Content -Path $combinedSummary -Encoding UTF8
+
+    Write-SuiteLog -LogPath $logPath -Level SUCCESS -Message "User ADMT results retrieved to $localResultRoot"
+
+    if (Test-Path $combinedOutcome) {
+        Import-Csv $combinedOutcome | Format-Table -AutoSize
+    }
+    else {
+        [pscustomobject]@{
+            WaveId = $WaveId
+            FinalStatus = "Unknown"
+            Notes = "See $localResultRoot"
+        } | Format-Table -AutoSize
+    }
+}
+finally {
+    if ($session) {
+        Remove-PSSession -Session $session -ErrorAction SilentlyContinue
+    }
+}
+
+
+------------------------------------------------------------------------------------------------------------------------
+FILE: C:\AD-MigrationSuite\User-Migration\Scripts\12a-Run-AdmtUserMigrationOnAdmtServer.ps1
+------------------------------------------------------------------------------------------------------------------------
+param(
+    [Parameter(Mandatory)][string]$RunId,
+    [Parameter(Mandatory)][string]$BatchFolderPath,
+    [Parameter(Mandatory)][string]$SourceDomainFqdn,
+    [Parameter(Mandatory)][string]$TargetDomainFqdn,
+    [Parameter(Mandatory)][string]$SourcePesHostFqdn,
+    [Parameter(Mandatory)][string]$LandingOuCanonical,
+    [Parameter(Mandatory)][string]$SourceDomainControllerFqdn,
+    [Parameter(Mandatory)][string]$TargetDomainControllerFqdn
+)
+
+$ErrorActionPreference = "Stop"
+Import-Module ActiveDirectory -ErrorAction Stop
+
+$runRoot = Split-Path -Path $BatchFolderPath -Parent
+$stdoutPath = Join-Path $runRoot "user-admt-stdout.log"
+$stderrPath = Join-Path $runRoot "user-admt-stderr.log"
+$outcomePath = Join-Path $runRoot "user-batch-outcomes.csv"
+$remediationPath = Join-Path $runRoot "user-password-remediation.csv"
+$summaryPath = Join-Path $runRoot "worker-summary.json"
+$eventsPath = Join-Path $runRoot "user-admt-events.csv"
+
+Start-Transcript -Path (Join-Path $runRoot "user-worker-transcript.log") -Force | Out-Null
+
+function Get-TargetUser {
+    param(
+        [Parameter(Mandatory)][string]$DirectoryServer,
+        [Parameter(Mandatory)][string]$SamAccountName
+    )
+
+    $user = $null
+
+    try {
+        $user = Get-ADUser -Server $DirectoryServer -Identity $SamAccountName -Properties pwdLastSet, PasswordLastSet -ErrorAction Stop
+    }
+    catch {
+        $user = $null
+    }
+
+    if ($null -eq $user) {
+        try {
+            $searchBase = (Get-ADDomain -Server $DirectoryServer).DistinguishedName
+            $user = Get-ADUser -Server $DirectoryServer -Filter "SamAccountName -eq '$SamAccountName'" -SearchBase $searchBase -Properties pwdLastSet, PasswordLastSet -ErrorAction SilentlyContinue
+        }
+        catch {
+            $user = $null
+        }
+    }
+
+    return $user
+}
+
+function Wait-TargetUser {
+    param(
+        [Parameter(Mandatory)][string]$DirectoryServer,
+        [Parameter(Mandatory)][string]$SamAccountName,
+        [int]$MaxAttempts = 12,
+        [int]$DelaySeconds = 10
+    )
+
+    for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+        $user = Get-TargetUser -DirectoryServer $DirectoryServer -SamAccountName $SamAccountName
+        if ($null -ne $user) {
+            return $user
+        }
+
+        if ($attempt -lt $MaxAttempts) {
+            Start-Sleep -Seconds $DelaySeconds
+        }
+    }
+
+    return $null
+}
+
+try {
+    & admt config setdomaincontroller /domain:"$SourceDomainFqdn" /sdc:"$SourceDomainControllerFqdn" 1>> $stdoutPath 2>> $stderrPath
+    & admt config setdomaincontroller /domain:"$TargetDomainFqdn" /tdc:"$TargetDomainControllerFqdn" 1>> $stdoutPath 2>> $stderrPath
+
+    $batchFiles = @(Get-ChildItem -Path $BatchFolderPath -Filter "users-batch-*.txt" | Sort-Object Name)
+    if (-not $batchFiles) {
+        throw "No user batch files found in $BatchFolderPath"
+    }
+
+    $started = Get-Date
+    $results = @()
+    $fixResults = @()
+
+    foreach ($batchFile in $batchFiles) {
+        $members = @(Get-Content $batchFile.FullName | Where-Object { $_ -and $_.Trim() } | ForEach-Object { $_.Trim() })
+
+        $cmd = "admt user /F:`"$($batchFile.FullName)`" /SD:`"$SourceDomainFqdn`" /TD:`"$TargetDomainFqdn`" /TO:`"$LandingOuCanonical`" /UGR:YES /FGM:YES /CO:IGNORE /PS:`"$SourcePesHostFqdn`" /PO:COPY"
+        cmd.exe /c $cmd 1>> $stdoutPath 2>> $stderrPath
+        $exitCode = $LASTEXITCODE
+
+        foreach ($sam in $members) {
+            $finalStatus = "Unknown"
+            $notes = $cmd
+            $targetUser = $null
+
+            if ($exitCode -ne 0) {
+                $finalStatus = "AdmtFailed"
+            }
+            else {
+                $targetUser = Wait-TargetUser -DirectoryServer $TargetDomainControllerFqdn -SamAccountName $sam
+
+                if ($null -ne $targetUser) {
+                    $finalStatus = "AdmtTranslated"
+                    $notes = "Verified on target DC $TargetDomainControllerFqdn"
+                }
+                else {
+                    $finalStatus = "AdmtMissing"
+                    $notes = "ADMT exit code 0 but target user not found on $TargetDomainControllerFqdn after retry window; $cmd"
+                }
+            }
+
+            $results += [pscustomobject]@{
+                SamAccountName = $sam
+                BatchFile = $batchFile.Name
+                LandingOUCanonical = $LandingOuCanonical
+                ExitCode = $exitCode
+                FinalStatus = $finalStatus
+                Notes = $notes
+            }
+
+            if ($finalStatus -eq "AdmtTranslated") {
+                try {
+                    Set-ADUser -Server $TargetDomainControllerFqdn -Identity $sam -Replace @{ pwdLastSet = -1 } -ErrorAction Stop
+                    $u = Wait-TargetUser -DirectoryServer $TargetDomainControllerFqdn -SamAccountName $sam -MaxAttempts 3 -DelaySeconds 3
+
+                    $fixResults += [pscustomobject]@{
+                        SamAccountName = $sam
+                        FinalStatus = "Remediated"
+                        pwdLastSet = if ($null -ne $u) { $u.pwdLastSet } else { $null }
+                        PasswordLastSet = if ($null -ne $u) { $u.PasswordLastSet } else { $null }
+                        MustChangeAtLogon = if ($null -ne $u) { ($u.pwdLastSet -eq 0) } else { $null }
+                        Notes = $batchFile.Name
+                    }
+                }
+                catch {
+                    $fixResults += [pscustomobject]@{
+                        SamAccountName = $sam
+                        FinalStatus = "RemediationFailed"
+                        pwdLastSet = $null
+                        PasswordLastSet = $null
+                        MustChangeAtLogon = $null
+                        Notes = $_.Exception.Message
+                    }
+                }
+            }
+            else {
+                $fixResults += [pscustomobject]@{
+                    SamAccountName = $sam
+                    FinalStatus = "RemediationFailed"
+                    pwdLastSet = $null
+                    PasswordLastSet = $null
+                    MustChangeAtLogon = $null
+                    Notes = "Skipped remediation because ADMT did not produce a target user"
+                }
+            }
+        }
+    }
+
+    $results | Export-Csv -Path $outcomePath -NoTypeInformation -Encoding UTF8
+    $fixResults | Export-Csv -Path $remediationPath -NoTypeInformation -Encoding UTF8
+
+    Get-WinEvent -LogName Application -MaxEvents 500 -ErrorAction SilentlyContinue |
+        Where-Object { $_.TimeCreated -ge $started.AddMinutes(-5) -and ($_.ProviderName -match 'ADMT' -or $_.Message -match 'ADMT') } |
+        Select-Object TimeCreated, ProviderName, Id, LevelDisplayName, Message |
+        Export-Csv -Path $eventsPath -NoTypeInformation -Encoding UTF8
+
+    $failed = @($results | Where-Object { $_.FinalStatus -eq "AdmtFailed" }).Count
+    $missing = @($results | Where-Object { $_.FinalStatus -eq "AdmtMissing" }).Count
+    $remediationFailures = @($fixResults | Where-Object { $_.FinalStatus -eq "RemediationFailed" }).Count
+
+    $summary = [ordered]@{
+        RunId = $RunId
+        FinalStatus = if ($failed -eq 0 -and $missing -eq 0 -and $remediationFailures -eq 0) { "AdmtTranslated" } else { "AdmtFailed" }
+        FailedObjectCount = $failed
+        MissingObjectCount = $missing
+        RemediationFailedCount = $remediationFailures
+        OutcomeFile = $outcomePath
+        RemediationFile = $remediationPath
+        StdOutFile = $stdoutPath
+        StdErrFile = $stderrPath
+        EventFile = $eventsPath
+    }
+
+    $summary | ConvertTo-Json -Depth 6 | Set-Content -Path $summaryPath -Encoding UTF8
+}
+catch {
+    $summary = [ordered]@{
+        RunId = $RunId
+        FinalStatus = "AdmtFailed"
+        Error = $_.Exception.Message
+        OutcomeFile = $outcomePath
+        RemediationFile = $remediationPath
+        StdOutFile = $stdoutPath
+        StdErrFile = $stderrPath
+        EventFile = $eventsPath
+    }
+
+    $summary | ConvertTo-Json -Depth 6 | Set-Content -Path $summaryPath -Encoding UTF8
+    throw
+}
+finally {
+    Stop-Transcript | Out-Null
+}
+
+========================================================================================================================
+FOLDER: C:\AD-MigrationSuite\Group-Migration\Scripts
+========================================================================================================================
+
+------------------------------------------------------------------------------------------------------------------------
+FILE: C:\AD-MigrationSuite\Group-Migration\Scripts\11-Test-GroupMigrationWavePrechecks.ps1
+------------------------------------------------------------------------------------------------------------------------
+param(
+    [string]$ConfigPath = "C:\AD-MigrationSuite\Config\IdentityMigrationSuiteConfig.json",
+    [Parameter(Mandatory)][string]$WaveCsvPath,
+    [string]$RunId = ""
+)
+
+$ErrorActionPreference = "Stop"
+Import-Module "C:\AD-MigrationSuite\Shared\MigrationSuite.Common.psm1" -Force
+
+$config = Get-IdentityMigrationConfig -ConfigPath $ConfigPath
+$node = $config.GroupMigration
+$run = New-IdentityRunContext -RootNode $node -RunId $RunId
+$logPath = Join-Path $run.LogRoot "11-Test-GroupMigrationWavePrechecks.log"
+
+Assert-PathExists -Path $WaveCsvPath -Description "Group wave CSV"
+Assert-PathExists -Path $config.CredentialFiles.TargetDirectoryAdmin -Description "Target directory credential"
+Assert-PathExists -Path $config.CredentialFiles.SourceDirectoryRead -Description "Source credential"
+
+$targetCred = Import-Clixml -Path $config.CredentialFiles.TargetDirectoryAdmin
+$sourceCred = Import-Clixml -Path $config.CredentialFiles.SourceDirectoryRead
+$rows = @(Import-Csv $WaveCsvPath)
+$isolatedEnabled = [bool](Get-ConfigDefault -Config $config -Name "GroupIsolationEnabled" -Fallback $true)
+
+Write-SuiteLog -LogPath $logPath -Message "Starting group wave precheck for $($rows.Count) row(s)"
+
+$precheck = foreach ($row in $rows) {
+    $sam = [string]$row.SamAccountName
+    $notes = @()
+    $targetOuOk = $false
+    $admtReachable = $false
+    $targetReachable = $false
+    $sourceGroupFound = $false
+    $finalStatus = "Unknown"
+
+    $landingOu = [string]$config.GroupMigration.Admt.GroupLandingOuDn
+    $landingOuCanonical = [string]$config.GroupMigration.Admt.GroupLandingOuCanonical
+    $conflictType = ""
+    $conflictObjectDn = ""
+    $executionAction = ""
+    $previouslyMigratedByWorkflow = if ($row.PreviouslyMigratedByWorkflow -eq "True") { "True" } else { "False" }
+    $isolationApplied = "False"
+
+    try {
+        $targetReachable = Test-TrustedWsManEndpoint -ComputerName $config.TargetDirectoryExecutionHostIp -LogPath $logPath
+    }
+    catch {
+        $notes += "Target execution host WinRM failed: $($_.Exception.Message)"
+    }
+
+    try {
+        $admtReachable = Test-TrustedWsManEndpoint -ComputerName $config.AdmtServerIp -LogPath $logPath
+    }
+    catch {
+        $notes += "ADMT server WinRM failed: $($_.Exception.Message)"
+    }
+
+    try {
+        $exists = Invoke-TrustedRemoteCommand -ComputerName $config.TargetDirectoryExecutionHostIp -Credential $targetCred -LogPath $logPath -ArgumentList @(
+            $config.TargetDomainFqdn,
+            $landingOu
+        ) -ScriptBlock {
+            param(
+                [string]$TargetDomainFqdn,
+                [string]$LandingOuDn
+            )
+
+            Import-Module ActiveDirectory -ErrorAction Stop
+            [bool](Get-ADOrganizationalUnit -Server $TargetDomainFqdn -Identity $LandingOuDn -ErrorAction SilentlyContinue)
+        }
+
+        $targetOuOk = [bool]$exists
+        if (-not $targetOuOk) {
+            $notes += "Landing OU not found: $landingOu"
+        }
+    }
+    catch {
+        $notes += $_.Exception.Message
+    }
+
+    $sourceGroup = $null
+    try {
+        $sourceGroup = Invoke-TrustedRemoteCommand -ComputerName $config.SourceDirectoryExecutionHostIp -Credential $sourceCred -LogPath $logPath -ArgumentList @(
+            $config.SourceDomainFqdn,
+            $sam
+        ) -ScriptBlock {
+            param(
+                [string]$SourceDomainFqdn,
+                [string]$SamAccountName
+            )
+
+            Import-Module ActiveDirectory -ErrorAction Stop
+            $g = Get-ADGroup -Server $SourceDomainFqdn -Identity $SamAccountName -Properties Name, SamAccountName, DistinguishedName -ErrorAction SilentlyContinue
+
+            if ($null -eq $g) {
+                return $null
+            }
+
+            [pscustomobject]@{
+                Name = $g.Name
+                SamAccountName = $g.SamAccountName
+                DistinguishedName = $g.DistinguishedName
+            }
+        }
+
+        $sourceGroupFound = ($null -ne $sourceGroup)
+        if (-not $sourceGroupFound) {
+            $notes += "Source group not found: $sam"
+        }
+    }
+    catch {
+        $notes += $_.Exception.Message
+    }
+
+    if ($targetReachable -and $targetOuOk -and $sourceGroupFound) {
+        try {
+            $collision = Invoke-TrustedRemoteCommand -ComputerName $config.TargetDirectoryExecutionHostIp -Credential $targetCred -LogPath $logPath -ArgumentList @(
+                $config.TargetDomainFqdn,
+                $landingOu,
+                $sourceGroup.Name,
+                $sourceGroup.SamAccountName
+            ) -ScriptBlock {
+                param(
+                    [string]$TargetDomainFqdn,
+                    [string]$LandingOuDn,
+                    [string]$SourceName,
+                    [string]$SourceSam
+                )
+
+                Import-Module ActiveDirectory -ErrorAction Stop
+
+                $samMatch = Get-ADGroup -Server $TargetDomainFqdn -Filter "SamAccountName -eq '$SourceSam'" -SearchBase ((Get-ADDomain -Server $TargetDomainFqdn).DistinguishedName) -Properties Name, SamAccountName, DistinguishedName -ErrorAction SilentlyContinue
+                $cnMatch = Get-ADGroup -Server $TargetDomainFqdn -LDAPFilter "(cn=$SourceName)" -SearchBase $LandingOuDn -Properties Name, SamAccountName, DistinguishedName -ErrorAction SilentlyContinue
+
+                [pscustomobject]@{
+                    SamMatchFound = [bool]($null -ne $samMatch)
+                    SamMatchDistinguishedName = if ($null -ne $samMatch) { $samMatch.DistinguishedName } else { "" }
+                    CnMatchFound = [bool]($null -ne $cnMatch)
+                    CnMatchSamAccountName = if ($null -ne $cnMatch) { $cnMatch.SamAccountName } else { "" }
+                    CnMatchDistinguishedName = if ($null -ne $cnMatch) { $cnMatch.DistinguishedName } else { "" }
+                }
+            }
+
+            if ($collision.SamMatchFound) {
+                $conflictType = "TargetSamAccountNameConflict"
+                $conflictObjectDn = $collision.SamMatchDistinguishedName
+            }
+            elseif ($collision.CnMatchFound -and ($collision.CnMatchSamAccountName -ne $sourceGroup.SamAccountName)) {
+                $conflictType = "TargetLandingOuCnConflict"
+                $conflictObjectDn = $collision.CnMatchDistinguishedName
+            }
+
+            if (Test-MeaningfulValue -Value $conflictType) {
+                if ($conflictType -eq "TargetSamAccountNameConflict") {
+                    if ($previouslyMigratedByWorkflow -eq "True") {
+                        $executionAction = "SkipAlreadyMigrated"
+                        $finalStatus = "PrecheckSkipped"
+                        $notes += "Previously migrated by workflow. Skipping due to $conflictType at '$conflictObjectDn'"
+                    }
+                    else {
+                        $executionAction = "FailConflict"
+                        $finalStatus = "PrecheckFailed"
+                        $notes += "SamAccountName conflict detected ($conflictType) at '$conflictObjectDn'"
+                    }
+                }
+                elseif ($conflictType -eq "TargetLandingOuCnConflict") {
+                    if ($isolatedEnabled) {
+                        $executionAction = "RerouteToIsolatedOu"
+                        $landingOu = [string]$config.GroupMigration.Admt.GroupIsolatedLandingOuDn
+                        $landingOuCanonical = [string]$config.GroupMigration.Admt.GroupIsolatedLandingOuCanonical
+                        $isolationApplied = "True"
+                        $finalStatus = "PrecheckPassed"
+                        $notes += "Conflict detected ($conflictType). Redirecting to isolated OU '$landingOu'"
+                    }
+                    else {
+                        $executionAction = "FailConflict"
+                        $finalStatus = "PrecheckFailed"
+                        $notes += "Conflict detected ($conflictType) at '$conflictObjectDn'"
+                    }
+                }
+            }
+        }
+        catch {
+            $notes += $_.Exception.Message
+        }
+    }
+
+    if ($finalStatus -eq "Unknown") {
+        if ($targetReachable -and $admtReachable -and $targetOuOk -and $sourceGroupFound) {
+            $finalStatus = "PrecheckPassed"
+            $executionAction = "ExecuteNormally"
+        }
+        else {
+            $finalStatus = "PrecheckFailed"
+            if (-not (Test-MeaningfulValue -Value $executionAction)) {
+                $executionAction = "FailPrecheck"
+            }
+        }
+    }
+
+    [pscustomobject]@{
+        SamAccountName = $sam
+        FinalStatus = $finalStatus
+        Notes = ($notes -join "; ")
+        LandingOU = $landingOu
+        LandingOUCanonical = $landingOuCanonical
+        ConflictType = $conflictType
+        ConflictObjectDn = $conflictObjectDn
+        ExecutionAction = $executionAction
+        PreviouslyMigratedByWorkflow = $previouslyMigratedByWorkflow
+        IsolationApplied = $isolationApplied
+    }
+}
+
+$resultPath = Join-Path $node.ResultRoot ("GroupWave-PrecheckResults-" + $run.RunId + ".csv")
+$precheck | Export-Csv -Path $resultPath -NoTypeInformation -Encoding UTF8
+Write-SuiteLog -LogPath $logPath -Level SUCCESS -Message "Group precheck results written to $resultPath"
+$precheck | Format-Table -AutoSize
+
+
+------------------------------------------------------------------------------------------------------------------------
+FILE: C:\AD-MigrationSuite\Group-Migration\Scripts\12-Run-AdmtGroupMigrationWave.ps1
+------------------------------------------------------------------------------------------------------------------------
+param(
+    [string]$ConfigPath = "C:\AD-MigrationSuite\Config\IdentityMigrationSuiteConfig.json",
+    [Parameter(Mandatory)][string]$WaveId,
+    [Parameter(Mandatory)][string]$BatchFolderPath,
+    [string]$RunId = ""
+)
+
+$ErrorActionPreference = "Stop"
+Import-Module "C:\AD-MigrationSuite\Shared\MigrationSuite.Common.psm1" -Force
+
+$config = Get-IdentityMigrationConfig -ConfigPath $ConfigPath
+$node = $config.GroupMigration
+$run = New-IdentityRunContext -RootNode $node -RunId $RunId
+$logPath = Join-Path $run.LogRoot "12-Run-AdmtGroupMigrationWave.log"
+
+Assert-PathExists -Path $BatchFolderPath -Description "Group batch folder"
+Assert-PathExists -Path $config.CredentialFiles.AdmtAdmin -Description "ADMT credential"
+Assert-PathExists -Path $node.InventoryFiles.Merged -Description "Merged group inventory"
+
+$admtCred = Import-Clixml -Path $config.CredentialFiles.AdmtAdmin
+$workerLocalPath = Join-Path $node.ScriptRoot "12a-Run-AdmtGroupMigrationOnAdmtServer.ps1"
+Assert-PathExists -Path $workerLocalPath -Description "Group ADMT worker script"
+
+Write-SuiteLog -LogPath $logPath -Message "Preparing ADMT group wave $WaveId"
+
+$mergedRows = @(Import-Csv $node.InventoryFiles.Merged | Where-Object { $_.Wave -eq $WaveId })
+$inventoryMap = @{}
+foreach ($row in $mergedRows) {
+    if ([string]::IsNullOrWhiteSpace($row.SamAccountName)) {
+        continue
+    }
+
+    $inventoryMap[$row.SamAccountName.Trim().ToUpperInvariant()] = $row
+}
+
+$precheckMap = @{}
+$precheckPath = Join-Path $node.ResultRoot ("GroupWave-PrecheckResults-" + $run.RunId + ".csv")
+
+if (Test-Path $precheckPath) {
+    foreach ($precheckRow in @(Import-Csv $precheckPath)) {
+        if ([string]::IsNullOrWhiteSpace($precheckRow.SamAccountName)) {
+            continue
+        }
+
+        $precheckMap[$precheckRow.SamAccountName.Trim().ToUpperInvariant()] = [pscustomobject]@{
+            SamAccountName = $precheckRow.SamAccountName
+            PrecheckStatus = $precheckRow.FinalStatus
+            LandingOUCanonical = $precheckRow.LandingOUCanonical
+        }
+    }
+}
+
+$batchFiles = @(Get-ChildItem -Path $BatchFolderPath -Filter "groups-batch-*.txt" -File | Sort-Object Name)
+if (-not $batchFiles) {
+    throw "No group batch files found in $BatchFolderPath"
+}
+
+$bucketInputRoot = Join-Path $run.RunRoot ("GroupWave-" + $WaveId + "-BucketInputs")
+if (Test-Path $bucketInputRoot) {
+    Remove-Item -Path $bucketInputRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+New-Item -Path $bucketInputRoot -ItemType Directory -Force | Out-Null
+
+$bucketMap = @{}
+$bucketOrder = New-Object System.Collections.Generic.List[string]
+$defaultCanonical = [string]$node.Admt.GroupLandingOuCanonical
+$bucketIndex = 0
+
+foreach ($batchFile in $batchFiles) {
+    $members = @(Get-Content $batchFile.FullName | Where-Object { $_ -and $_.Trim() } | ForEach-Object { $_.Trim() })
+    $membersByCanonical = @{}
+
+    foreach ($sam in $members) {
+        $key = $sam.Trim().ToUpperInvariant()
+        $row = $null
+        if ($inventoryMap.ContainsKey($key)) {
+            $row = $inventoryMap[$key]
+        }
+
+        $effectivePrecheck = $null
+        if ($precheckMap.ContainsKey($key)) {
+            $effectivePrecheck = $precheckMap[$key]
+        }
+
+        if ($null -ne $effectivePrecheck -and $effectivePrecheck.PrecheckStatus -eq "PrecheckSkipped") {
+            continue
+        }
+
+        $landingCanonical = $defaultCanonical
+        if ($null -ne $effectivePrecheck -and (Test-MeaningfulValue -Value $effectivePrecheck.LandingOUCanonical)) {
+            $landingCanonical = [string]$effectivePrecheck.LandingOUCanonical
+        }
+        elseif ($null -ne $row -and (Test-MeaningfulValue -Value $row.LandingOUCanonical)) {
+            $landingCanonical = [string]$row.LandingOUCanonical
+        }
+
+        if (-not $membersByCanonical.ContainsKey($landingCanonical)) {
+            $membersByCanonical[$landingCanonical] = New-Object System.Collections.Generic.List[string]
+        }
+
+        $membersByCanonical[$landingCanonical].Add($sam)
+    }
+
+    foreach ($landingCanonical in $membersByCanonical.Keys) {
+        if (-not $bucketMap.ContainsKey($landingCanonical)) {
+            $bucketIndex++
+            $bucketId = ("bucket-{0:D3}" -f $bucketIndex)
+            $localBucketFolder = Join-Path $bucketInputRoot $bucketId
+            New-Item -Path $localBucketFolder -ItemType Directory -Force | Out-Null
+
+            $bucketMap[$landingCanonical] = [pscustomobject]@{
+                BucketId = $bucketId
+                LandingCanonical = $landingCanonical
+                LocalFolder = $localBucketFolder
+                RemoteRunRoot = Join-Path $node.Admt.RemoteRunRoot ($run.RunId + "-" + $bucketId)
+                RemoteBatchRoot = Join-Path (Join-Path $node.Admt.RemoteRunRoot ($run.RunId + "-" + $bucketId)) "Batches"
+                RemoteSummaryPath = Join-Path (Join-Path $node.Admt.RemoteRunRoot ($run.RunId + "-" + $bucketId)) "worker-summary.json"
+            }
+
+            $bucketOrder.Add($landingCanonical) | Out-Null
+        }
+
+                $targetFileName = $batchFile.Name
+        if ($landingCanonical -ne $defaultCanonical) {
+            $targetFileName = ([System.IO.Path]::GetFileNameWithoutExtension($batchFile.Name) + "-isolated.txt")
+        }
+
+        $targetFile = Join-Path $bucketMap[$landingCanonical].LocalFolder $targetFileName
+        $membersByCanonical[$landingCanonical] | Set-Content -Path $targetFile -Encoding UTF8
+    }
+}
+
+if ($bucketOrder.Count -eq 0) {
+    $localResultRoot = Join-Path $node.ResultRoot ("GroupAdmt-" + $run.RunId)
+    New-Item -Path $localResultRoot -ItemType Directory -Force | Out-Null
+
+    @() | Export-Csv -Path (Join-Path $localResultRoot "group-batch-outcomes.csv") -NoTypeInformation -Encoding UTF8
+    [ordered]@{
+        RunId = $run.RunId
+        FinalStatus = "AdmtTranslated"
+        FailedObjectCount = 0
+        MissingObjectCount = 0
+        OutcomeFile = (Join-Path $localResultRoot "group-batch-outcomes.csv")
+        StdOutFile = (Join-Path $localResultRoot "group-admt-stdout.log")
+        StdErrFile = (Join-Path $localResultRoot "group-admt-stderr.log")
+        EventFile = (Join-Path $localResultRoot "group-admt-events.csv")
+    } | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $localResultRoot "worker-summary.json") -Encoding UTF8
+
+    Write-SuiteLog -LogPath $logPath -Level SUCCESS -Message "No executable group rows remained after precheck filtering."
+    return
+}
+
+$session = $null
+
+try {
+    $session = New-TrustedRemoteSession -ComputerName $config.AdmtServerIp -Credential $admtCred -LogPath $logPath
+
+    $localResultRoot = Join-Path $node.ResultRoot ("GroupAdmt-" + $run.RunId)
+    New-Item -Path $localResultRoot -ItemType Directory -Force | Out-Null
+
+    $combinedOutcomeRows = @()
+    $combinedStdOut = Join-Path $localResultRoot "group-admt-stdout.log"
+    $combinedStdErr = Join-Path $localResultRoot "group-admt-stderr.log"
+    $combinedEvents = Join-Path $localResultRoot "group-admt-events.csv"
+    $combinedSummary = Join-Path $localResultRoot "worker-summary.json"
+    $combinedOutcome = Join-Path $localResultRoot "group-batch-outcomes.csv"
+
+    @($combinedStdOut, $combinedStdErr, $combinedEvents, $combinedSummary, $combinedOutcome) | ForEach-Object {
+        if (Test-Path $_) {
+            Remove-Item -Path $_ -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    foreach ($landingCanonical in $bucketOrder) {
+        $bucket = $bucketMap[$landingCanonical]
+        $remoteWorkerScript = Join-Path $node.Admt.RemoteScriptRoot $node.Admt.WorkerScriptName
+        $launcherPath = Join-Path $bucket.RemoteRunRoot "launch-group-worker.cmd"
+
+        Invoke-Command -Session $session -ArgumentList @(
+            $node.Admt.RemoteScriptRoot,
+            $bucket.RemoteRunRoot,
+            $bucket.RemoteBatchRoot
+        ) -ScriptBlock {
+            param($ScriptRoot, $RunRoot, $BatchRoot)
+
+            New-Item -Path $ScriptRoot -ItemType Directory -Force | Out-Null
+            New-Item -Path $RunRoot -ItemType Directory -Force | Out-Null
+            New-Item -Path $BatchRoot -ItemType Directory -Force | Out-Null
+        } -ErrorAction Stop
+
+        Invoke-Command -Session $session -ArgumentList @(
+            $bucket.RemoteSummaryPath,
+            (Join-Path $bucket.RemoteRunRoot "group-batch-outcomes.csv"),
+            (Join-Path $bucket.RemoteRunRoot "group-admt-stdout.log"),
+            (Join-Path $bucket.RemoteRunRoot "group-admt-stderr.log"),
+            (Join-Path $bucket.RemoteRunRoot "group-admt-events.csv"),
+            (Join-Path $bucket.RemoteRunRoot "group-worker-transcript.log"),
+            $bucket.RemoteBatchRoot
+        ) -ScriptBlock {
+            param($SummaryPath, $OutcomePath, $StdOutPath, $StdErrPath, $EventsPath, $TranscriptPath, $BatchRoot)
+
+            @($SummaryPath, $OutcomePath, $StdOutPath, $StdErrPath, $EventsPath, $TranscriptPath) | ForEach-Object {
+                if (Test-Path $_) {
+                    Remove-Item -Path $_ -Force -ErrorAction SilentlyContinue
+                }
+            }
+
+            if (Test-Path $BatchRoot) {
+                Get-ChildItem -Path $BatchRoot -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+            }
+        } -ErrorAction Stop
+
+        Copy-Item -Path $workerLocalPath -Destination $remoteWorkerScript -ToSession $session -Force
+
+        $bucketBatchFiles = @(Get-ChildItem -Path $bucket.LocalFolder -File | Sort-Object Name)
+        foreach ($bucketBatchFile in $bucketBatchFiles) {
+            Copy-Item -Path $bucketBatchFile.FullName -Destination (Join-Path $bucket.RemoteBatchRoot $bucketBatchFile.Name) -ToSession $session -Force
+        }
+
+        Invoke-Command -Session $session -ArgumentList @(
+            $launcherPath,
+            $remoteWorkerScript,
+            $run.RunId,
+            $bucket.RemoteBatchRoot,
+            $config.SourceDomainFqdn,
+            $config.TargetDomainFqdn,
+            $bucket.LandingCanonical,
+            $config.SourceDomainControllerFqdn,
+            $config.TargetDomainControllerFqdn
+        ) -ScriptBlock {
+            param($LauncherPath, $WorkerScript, $RunId, $RemoteBatchRoot, $SourceDomainFqdn, $TargetDomainFqdn, $LandingOuCanonical, $SourceDc, $TargetDc)
+
+$cmd = @"
+@echo off
+powershell.exe -ExecutionPolicy Bypass -File "$WorkerScript" -RunId "$RunId" -BatchFolderPath "$RemoteBatchRoot" -SourceDomainFqdn "$SourceDomainFqdn" -TargetDomainFqdn "$TargetDomainFqdn" -LandingOuCanonical "$LandingOuCanonical" -SourceDomainControllerFqdn "$SourceDc" -TargetDomainControllerFqdn "$TargetDc"
+exit /b %errorlevel%
+"@
+            Set-Content -Path $LauncherPath -Value $cmd -Encoding ASCII
+        } -ErrorAction Stop
+
+        Invoke-Command -Session $session -ArgumentList @(
+            $node.Admt.ScheduledTaskName,
+            $launcherPath,
+            $admtCred
+        ) -ScriptBlock {
+            param($TaskName, $LauncherPath, [pscredential]$TaskCredential)
+
+            try {
+                Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+            }
+            catch {
+            }
+
+            $taskUser = $TaskCredential.UserName
+            if ([string]::IsNullOrWhiteSpace($taskUser)) {
+                $net = $TaskCredential.GetNetworkCredential()
+                $taskUser = "$($net.Domain)\$($net.UserName)"
+            }
+
+            $taskPassword = $TaskCredential.GetNetworkCredential().Password
+
+            $action = New-ScheduledTaskAction -Execute $LauncherPath
+            $trigger = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(2))
+            $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 4)
+
+            Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -User $taskUser -Password $taskPassword -RunLevel Highest -Settings $settings -Force | Out-Null
+            Start-ScheduledTask -TaskName $TaskName
+        } -ErrorAction Stop
+
+        $deadline = (Get-Date).AddMinutes([int]$config.Defaults.TaskTimeoutMinutes)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds ([int]$config.Defaults.AdmtHeartbeatSeconds)
+
+            $exists = Invoke-Command -Session $session -ArgumentList $bucket.RemoteSummaryPath -ScriptBlock {
+                param($RemoteSummaryPath)
+                Test-Path $RemoteSummaryPath
+            } -ErrorAction Stop
+
+            if ($exists) {
+                break
+            }
+        }
+
+        $exists = Invoke-Command -Session $session -ArgumentList $bucket.RemoteSummaryPath -ScriptBlock {
+            param($RemoteSummaryPath)
+            Test-Path $RemoteSummaryPath
+        } -ErrorAction Stop
+
+        if (-not $exists) {
+            throw "Timed out waiting for group ADMT worker summary for landing target '$($bucket.LandingCanonical)'."
+        }
+
+        $bucketLocalRoot = Join-Path $localResultRoot $bucket.BucketId
+        New-Item -Path $bucketLocalRoot -ItemType Directory -Force | Out-Null
+
+        $artifactPairs = @(
+            @{ Remote = $bucket.RemoteSummaryPath; Local = (Join-Path $bucketLocalRoot "worker-summary.json") },
+            @{ Remote = (Join-Path $bucket.RemoteRunRoot "group-batch-outcomes.csv"); Local = (Join-Path $bucketLocalRoot "group-batch-outcomes.csv") },
+            @{ Remote = (Join-Path $bucket.RemoteRunRoot "group-admt-stdout.log"); Local = (Join-Path $bucketLocalRoot "group-admt-stdout.log") },
+            @{ Remote = (Join-Path $bucket.RemoteRunRoot "group-admt-stderr.log"); Local = (Join-Path $bucketLocalRoot "group-admt-stderr.log") },
+            @{ Remote = (Join-Path $bucket.RemoteRunRoot "group-admt-events.csv"); Local = (Join-Path $bucketLocalRoot "group-admt-events.csv") }
+        )
+
+        foreach ($pair in $artifactPairs) {
+            try {
+                Copy-Item -Path $pair.Remote -Destination $pair.Local -FromSession $session -Force -ErrorAction Stop
+            }
+            catch {
+                try {
+                    $content = Invoke-Command -Session $session -ArgumentList $pair.Remote -ScriptBlock {
+                        param($Path)
+                        if (Test-Path $Path) { Get-Content -Path $Path -Raw } else { "" }
+                    } -ErrorAction Stop
+
+                    Set-Content -Path $pair.Local -Value $content -Encoding UTF8
+                }
+                catch {
+                }
+            }
+        }
+
+        $bucketOutcomePath = Join-Path $bucketLocalRoot "group-batch-outcomes.csv"
+        if (Test-Path $bucketOutcomePath) {
+            $combinedOutcomeRows += @(Import-Csv $bucketOutcomePath)
+        }
+
+        foreach ($textName in @("group-admt-stdout.log","group-admt-stderr.log")) {
+            $sourcePath = Join-Path $bucketLocalRoot $textName
+            $targetPath = if ($textName -eq "group-admt-stdout.log") { $combinedStdOut } else { $combinedStdErr }
+
+            if (Test-Path $sourcePath) {
+                Add-Content -Path $targetPath -Value ("===== {0} | {1} =====" -f $bucket.BucketId, $bucket.LandingCanonical)
+                Get-Content $sourcePath | Add-Content -Path $targetPath
+            }
+        }
+
+        $bucketEventsPath = Join-Path $bucketLocalRoot "group-admt-events.csv"
+        if (Test-Path $bucketEventsPath) {
+            $eventRows = @(Import-Csv $bucketEventsPath)
+            if ($eventRows.Count -gt 0) {
+                if (-not (Test-Path $combinedEvents)) {
+                    $eventRows | Export-Csv -Path $combinedEvents -NoTypeInformation -Encoding UTF8
+                }
+                else {
+                    $eventRows | Export-Csv -Path $combinedEvents -NoTypeInformation -Encoding UTF8 -Append
+                }
+            }
+        }
+    }
+
+    $combinedOutcomeRows | Export-Csv -Path $combinedOutcome -NoTypeInformation -Encoding UTF8
+
+    $failed = @($combinedOutcomeRows | Where-Object { $_.FinalStatus -eq "AdmtFailed" }).Count
+    $missing = @($combinedOutcomeRows | Where-Object { $_.FinalStatus -eq "AdmtMissing" }).Count
+
+    $summary = [ordered]@{
+        RunId = $run.RunId
+        FinalStatus = if ($failed -eq 0 -and $missing -eq 0) { "AdmtTranslated" } else { "AdmtFailed" }
+        FailedObjectCount = $failed
+        MissingObjectCount = $missing
+        OutcomeFile = $combinedOutcome
+        StdOutFile = $combinedStdOut
+        StdErrFile = $combinedStdErr
+        EventFile = $combinedEvents
+    }
+
+    $summary | ConvertTo-Json -Depth 6 | Set-Content -Path $combinedSummary -Encoding UTF8
+
+    Write-SuiteLog -LogPath $logPath -Level SUCCESS -Message "Group ADMT results retrieved to $localResultRoot"
+
+    if (Test-Path $combinedOutcome) {
+        Import-Csv $combinedOutcome | Format-Table -AutoSize
+    }
+    else {
+        [pscustomobject]@{
+            WaveId = $WaveId
+            FinalStatus = "Unknown"
+            Notes = "See $localResultRoot"
+        } | Format-Table -AutoSize
+    }
+}
+finally {
+    if ($session) {
+        Remove-PSSession -Session $session -ErrorAction SilentlyContinue
+    }
+}
+
+
+------------------------------------------------------------------------------------------------------------------------
+FILE: C:\AD-MigrationSuite\Group-Migration\Scripts\12a-Run-AdmtGroupMigrationOnAdmtServer.ps1
+------------------------------------------------------------------------------------------------------------------------
+param(
+    [Parameter(Mandatory)][string]$RunId,
+    [Parameter(Mandatory)][string]$BatchFolderPath,
+    [Parameter(Mandatory)][string]$SourceDomainFqdn,
+    [Parameter(Mandatory)][string]$TargetDomainFqdn,
+    [Parameter(Mandatory)][string]$LandingOuCanonical,
+    [Parameter(Mandatory)][string]$SourceDomainControllerFqdn,
+    [Parameter(Mandatory)][string]$TargetDomainControllerFqdn
+)
+
+$ErrorActionPreference = "Stop"
+Import-Module ActiveDirectory -ErrorAction Stop
+
+$runRoot = Split-Path -Path $BatchFolderPath -Parent
+$stdoutPath = Join-Path $runRoot "group-admt-stdout.log"
+$stderrPath = Join-Path $runRoot "group-admt-stderr.log"
+$outcomePath = Join-Path $runRoot "group-batch-outcomes.csv"
+$summaryPath = Join-Path $runRoot "worker-summary.json"
+$eventsPath = Join-Path $runRoot "group-admt-events.csv"
+
+Start-Transcript -Path (Join-Path $runRoot "group-worker-transcript.log") -Force | Out-Null
+
+function Get-TargetGroup {
+    param(
+        [Parameter(Mandatory)][string]$DirectoryServer,
+        [Parameter(Mandatory)][string]$SamAccountName
+    )
+
+    $group = $null
+
+    try {
+        $group = Get-ADGroup -Server $DirectoryServer -Identity $SamAccountName -ErrorAction Stop
+    }
+    catch {
+        $group = $null
+    }
+
+    if ($null -eq $group) {
+        try {
+            $searchBase = (Get-ADDomain -Server $DirectoryServer).DistinguishedName
+            $group = Get-ADGroup -Server $DirectoryServer -Filter "SamAccountName -eq '$SamAccountName'" -SearchBase $searchBase -ErrorAction SilentlyContinue
+        }
+        catch {
+            $group = $null
+        }
+    }
+
+    return $group
+}
+
+function Wait-TargetGroup {
+    param(
+        [Parameter(Mandatory)][string]$DirectoryServer,
+        [Parameter(Mandatory)][string]$SamAccountName,
+        [int]$MaxAttempts = 12,
+        [int]$DelaySeconds = 10
+    )
+
+    for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+        $group = Get-TargetGroup -DirectoryServer $DirectoryServer -SamAccountName $SamAccountName
+        if ($null -ne $group) {
+            return $group
+        }
+
+        if ($attempt -lt $MaxAttempts) {
+            Start-Sleep -Seconds $DelaySeconds
+        }
+    }
+
+    return $null
+}
+
+try {
+    & admt config setdomaincontroller /domain:"$SourceDomainFqdn" /sdc:"$SourceDomainControllerFqdn" 1>> $stdoutPath 2>> $stderrPath
+    & admt config setdomaincontroller /domain:"$TargetDomainFqdn" /tdc:"$TargetDomainControllerFqdn" 1>> $stdoutPath 2>> $stderrPath
+
+    $batchFiles = @(Get-ChildItem -Path $BatchFolderPath -Filter "groups-batch-*.txt" | Sort-Object Name)
+    if (-not $batchFiles) {
+        throw "No group batch files found in $BatchFolderPath"
+    }
+
+    $started = Get-Date
+    $results = @()
+
+    foreach ($batchFile in $batchFiles) {
+        $members = @(Get-Content $batchFile.FullName | Where-Object { $_ -and $_.Trim() } | ForEach-Object { $_.Trim() })
+        $cmd = "admt group /F:`"$($batchFile.FullName)`" /SD:`"$SourceDomainFqdn`" /TD:`"$TargetDomainFqdn`" /TO:`"$LandingOuCanonical`" /CO:IGNORE"
+        cmd.exe /c $cmd 1>> $stdoutPath 2>> $stderrPath
+        $exitCode = $LASTEXITCODE
+
+        foreach ($sam in $members) {
+            $finalStatus = "Unknown"
+            $notes = $cmd
+
+            if ($exitCode -ne 0) {
+                $finalStatus = "AdmtFailed"
+            }
+            else {
+                $targetGroup = Wait-TargetGroup -DirectoryServer $TargetDomainControllerFqdn -SamAccountName $sam
+
+                if ($null -ne $targetGroup) {
+                    $finalStatus = "AdmtTranslated"
+                    $notes = "Verified on target DC $TargetDomainControllerFqdn"
+                }
+                else {
+                    $finalStatus = "AdmtMissing"
+                    $notes = "ADMT exit code 0 but target group not found on $TargetDomainControllerFqdn after retry window; $cmd"
+                }
+            }
+
+            $results += [pscustomobject]@{
+                SamAccountName = $sam
+                BatchFile = $batchFile.Name
+                LandingOUCanonical = $LandingOuCanonical
+                ExitCode = $exitCode
+                FinalStatus = $finalStatus
+                Notes = $notes
+            }
+        }
+    }
+
+    $results | Export-Csv -Path $outcomePath -NoTypeInformation -Encoding UTF8
+
+    Get-WinEvent -LogName Application -MaxEvents 500 -ErrorAction SilentlyContinue |
+        Where-Object { $_.TimeCreated -ge $started.AddMinutes(-5) -and ($_.ProviderName -match 'ADMT' -or $_.Message -match 'ADMT') } |
+        Select-Object TimeCreated, ProviderName, Id, LevelDisplayName, Message |
+        Export-Csv -Path $eventsPath -NoTypeInformation -Encoding UTF8
+
+    $failed = @($results | Where-Object { $_.FinalStatus -eq "AdmtFailed" }).Count
+    $missing = @($results | Where-Object { $_.FinalStatus -eq "AdmtMissing" }).Count
+
+    $summary = [ordered]@{
+        RunId = $RunId
+        FinalStatus = if ($failed -eq 0 -and $missing -eq 0) { "AdmtTranslated" } else { "AdmtFailed" }
+        FailedObjectCount = $failed
+        MissingObjectCount = $missing
+        OutcomeFile = $outcomePath
+        StdOutFile = $stdoutPath
+        StdErrFile = $stderrPath
+        EventFile = $eventsPath
+    }
+
+    $summary | ConvertTo-Json -Depth 6 | Set-Content -Path $summaryPath -Encoding UTF8
+}
+catch {
+    $summary = [ordered]@{
+        RunId = $RunId
+        FinalStatus = "AdmtFailed"
+        Error = $_.Exception.Message
+        OutcomeFile = $outcomePath
+        StdOutFile = $stdoutPath
+        StdErrFile = $stderrPath
+        EventFile = $eventsPath
+    }
+
+    $summary | ConvertTo-Json -Depth 6 | Set-Content -Path $summaryPath -Encoding UTF8
+    throw
+}
+finally {
+    Stop-Transcript | Out-Null
+}
