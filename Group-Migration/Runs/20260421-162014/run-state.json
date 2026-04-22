@@ -1,0 +1,31 @@
+﻿{
+    "RunId":  "20260421-162014",
+    "RunMode":  "Full",
+    "Status":  "Failed",
+    "StartedUtc":  "2026-04-21T16:20:14.8689747Z",
+    "UpdatedUtc":  "2026-04-21T16:21:16.1823613Z",
+    "GlobalStages":  {
+                         "Bootstrap":  "Pending",
+                         "Discovery":  "Completed",
+                         "Merge":  "Completed",
+                         "Planning":  "Completed"
+                     },
+    "Waves":  {
+                  "001":  {
+                              "WaveId":  "001",
+                              "Status":  "Failed",
+                              "StartedUtc":  "2026-04-21T16:21:15.5104864Z",
+                              "CompletedUtc":  "",
+                              "Stages":  {
+                                             "Precheck":  "Running",
+                                             "Admt":  "Pending",
+                                             "Validation":  "Pending",
+                                             "FinalOuRelocation":  "Pending"
+                                         },
+                              "ArtifactPaths":  {
+
+                                                },
+                              "LastError":  "Stage script failed: C:\\AD-MigrationSuite\\Group-Migration\\Scripts\\11-Test-GroupMigrationWavePrechecks.ps1"
+                          }
+              }
+}

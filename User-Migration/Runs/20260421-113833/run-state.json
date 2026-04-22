@@ -1,0 +1,47 @@
+﻿{
+    "RunId":  "20260421-113833",
+    "RunMode":  "Full",
+    "Status":  "Failed",
+    "StartedUtc":  "2026-04-21T11:38:33.1999188Z",
+    "UpdatedUtc":  "2026-04-21T11:49:18.0666484Z",
+    "GlobalStages":  {
+                         "Bootstrap":  "Pending",
+                         "Discovery":  "Completed",
+                         "Merge":  "Completed",
+                         "Planning":  "Completed"
+                     },
+    "Waves":  {
+                  "001":  {
+                              "WaveId":  "001",
+                              "Status":  "Completed",
+                              "StartedUtc":  "2026-04-21T11:39:00.2627179Z",
+                              "CompletedUtc":  "2026-04-21T11:42:40.7964984Z",
+                              "Stages":  {
+                                             "Precheck":  "Completed",
+                                             "Admt":  "Completed",
+                                             "Validation":  "Completed",
+                                             "FinalOuRelocation":  "Skipped"
+                                         },
+                              "ArtifactPaths":  {
+
+                                                },
+                              "LastError":  ""
+                          },
+                  "002":  {
+                              "WaveId":  "002",
+                              "Status":  "Failed",
+                              "StartedUtc":  "2026-04-21T11:42:40.8277505Z",
+                              "CompletedUtc":  "",
+                              "Stages":  {
+                                             "Precheck":  "Completed",
+                                             "Admt":  "Failed",
+                                             "Validation":  "Pending",
+                                             "FinalOuRelocation":  "Pending"
+                                         },
+                              "ArtifactPaths":  {
+
+                                                },
+                              "LastError":  "User wave 002 ADMT outcome failures detected."
+                          }
+              }
+}

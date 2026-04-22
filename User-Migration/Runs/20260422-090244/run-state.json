@@ -1,0 +1,47 @@
+﻿{
+    "RunId":  "20260422-090244",
+    "RunMode":  "Full",
+    "Status":  "Failed",
+    "StartedUtc":  "2026-04-22T09:02:44.2712602Z",
+    "UpdatedUtc":  "2026-04-22T09:07:36.2500662Z",
+    "GlobalStages":  {
+                         "Bootstrap":  "Pending",
+                         "Discovery":  "Completed",
+                         "Merge":  "Completed",
+                         "Planning":  "Completed"
+                     },
+    "Waves":  {
+                  "001":  {
+                              "WaveId":  "001",
+                              "Status":  "Completed",
+                              "StartedUtc":  "2026-04-22T09:03:24.6787199Z",
+                              "CompletedUtc":  "2026-04-22T09:06:26.8571980Z",
+                              "Stages":  {
+                                             "Precheck":  "Completed",
+                                             "Admt":  "Completed",
+                                             "Validation":  "Completed",
+                                             "FinalOuRelocation":  "Skipped"
+                                         },
+                              "ArtifactPaths":  {
+
+                                                },
+                              "LastError":  ""
+                          },
+                  "002":  {
+                              "WaveId":  "002",
+                              "Status":  "Failed",
+                              "StartedUtc":  "2026-04-22T09:06:26.8899284Z",
+                              "CompletedUtc":  "",
+                              "Stages":  {
+                                             "Precheck":  "Failed",
+                                             "Admt":  "Pending",
+                                             "Validation":  "Pending",
+                                             "FinalOuRelocation":  "Pending"
+                                         },
+                              "ArtifactPaths":  {
+
+                                                },
+                              "LastError":  "User wave 002 precheck failed."
+                          }
+              }
+}
