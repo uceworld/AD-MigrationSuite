@@ -1,0 +1,2 @@
+﻿"ComputerName","IPAddress","TargetMembershipOk","DnsCutoverOk","SecureChannelOk","FinalStatus","Notes"
+"LAB-MEMBER-01","10.30.2.40","False","False","False","ValidationFailed","Connecting to remote server 10.30.2.40 failed with the following error message : Access is denied. For more information, see the about_Remote_Troubleshooting Help topic."

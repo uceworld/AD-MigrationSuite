@@ -1,0 +1,6 @@
+﻿RunId: 20260426-100249
+ADMT Server: 10.30.2.30
+TargetDC: LAB-TARGET-DC1.peopleinc.local
+FinalStatus: AdmtFailed
+Assessment: ADMT readiness precheck failed before worker launch
+ReadinessFile: C:\AD-MigrationSuite\Computer-Migration\Results\SecurityTranslation-20260426-100249\ADMT-Readiness-20260426-100249.csv

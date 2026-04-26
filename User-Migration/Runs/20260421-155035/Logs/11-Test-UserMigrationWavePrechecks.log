@@ -1,0 +1,4 @@
+2026-04-21T15:51:40 [INFO] Starting user wave precheck for 25 row(s)
+2026-04-21T15:52:56 [SUCCESS] User precheck results written to C:\AD-MigrationSuite\User-Migration\Results\UserWave-PrecheckResults-20260421-155035.csv
+2026-04-21T15:54:53 [INFO] Starting user wave precheck for 25 row(s)
+2026-04-21T15:56:09 [SUCCESS] User precheck results written to C:\AD-MigrationSuite\User-Migration\Results\UserWave-PrecheckResults-20260421-155035.csv

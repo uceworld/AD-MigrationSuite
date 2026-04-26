@@ -1,0 +1,16 @@
+
+Security translation has started with task identifier of 89.
+
+
+----------------------------- Agent Status Update ------------------------------
+Computer='LAB-MEMBER-01.peopleinc.local' Pre-check Status='Passed'
+
+----------------------------- Agent Status Update ------------------------------
+Computer='LAB-MEMBER-01.peopleinc.local' Agent Operation Status='Running'
+
+----------------------------- Agent Status Update ------------------------------
+Computer='LAB-MEMBER-01.peopleinc.local' Agent Operation Status='Successful'
+
+Task with task identifier of 89 completed successfully.
+
+The migration log was stored in the database. The migration log can be retrieved from the database by using the 'ADMT TASK' command.

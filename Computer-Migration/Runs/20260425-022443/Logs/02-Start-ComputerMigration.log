@@ -1,0 +1,2 @@
+2026-04-25T02:24:59 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting migration
+2026-04-25T02:27:12 [ERROR] [LAB-MEMBER-01][10.30.2.40] Move command failed: Closing the remote server shell instance failed with the following error message : Access is denied. For more information, see the about_Remote_Troubleshooting Help topic.

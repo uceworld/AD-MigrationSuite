@@ -1,5 +1,1 @@
 ComputerName,InScope,ExclusionReason,Wave,Batch,Criticality,Owner,SupportTeam,MaintenanceWindow,TargetOUOverride,PreferredLandingModel,Notes
-LAB-MBR-01,False,Already migrated with old workflow,001,001,Low,Ucee,Infra,Any,"OU=ADMDP,OU=Computers,OU=Migrated,DC=peopleinc,DC=local",Explicit,Do not re-migrate during orchestrator validation
-LAB-MBR-02,False,Already migrated with old workflow,001,001,Low,Ucee,Infra,Any,"OU=ADMDP,OU=Computers,OU=Migrated,DC=peopleinc,DC=local",Explicit,Do not re-migrate during orchestrator validation
-LAB-CLIENT-01,True,,001,001,Low,Ucee,Infra,Any,"OU=ADMDP,OU=Computers,OU=Migrated,DC=peopleinc,DC=local",Explicit,Primary orchestrator validation target
-LAB-MEMBER-01,False,Held back for later validation,002,001,Low,Ucee,Infra,Any,"OU=ADMDP,OU=Computers,OU=Migrated,DC=peopleinc,DC=local",Explicit,Second validation target

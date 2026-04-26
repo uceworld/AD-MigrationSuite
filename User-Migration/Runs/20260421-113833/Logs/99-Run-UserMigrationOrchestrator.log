@@ -1,0 +1,3 @@
+2026-04-21T11:38:33 [INFO] Starting user orchestrator RunId=20260421-113833 RunMode=Full StartFresh=True
+2026-04-21T11:42:40 [SUCCESS] User wave 001 completed
+2026-04-21T11:49:18 [ERROR] User wave 002 ADMT outcome failures detected.

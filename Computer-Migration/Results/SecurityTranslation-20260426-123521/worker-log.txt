@@ -1,0 +1,16 @@
+2026-04-26T21:00:02 Starting ADMT-local security translation worker
+2026-04-26T21:00:02 RunId=20260426-123521
+2026-04-26T21:00:02 ComputerListPath=C:\ADMT-Automation-Test\SecurityTranslation\Runs\20260426-123521\computers.txt
+2026-04-26T21:00:02 TargetDC=LAB-TARGET-DC1.peopleinc.local
+2026-04-26T21:00:02 Launching replace pass
+2026-04-26T21:04:01 Replace pass completed with exit code 0
+2026-04-26T21:04:01 Waiting for ADMT agent/service to drain before user-rights pass
+2026-04-26T21:04:01 Applying post-replace cooldown of 45 seconds before user-rights pass
+2026-04-26T21:04:46 ADMT agent appears quiet. Quiet sample 1 of 3.
+2026-04-26T21:04:56 ADMT agent appears quiet. Quiet sample 2 of 3.
+2026-04-26T21:05:06 ADMT agent appears quiet. Quiet sample 3 of 3.
+2026-04-26T21:05:06 ADMT agent/service drain confirmed.
+2026-04-26T21:05:06 Launching user-rights append pass
+2026-04-26T21:05:34 User-rights append pass completed with exit code 0
+2026-04-26T21:05:34 Worker summary written: C:\ADMT-Automation-Test\SecurityTranslation\Runs\20260426-123521\worker-summary.json
+2026-04-26T21:05:34 ADMT-local worker completed

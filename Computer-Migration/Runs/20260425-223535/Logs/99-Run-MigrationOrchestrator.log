@@ -1,0 +1,6 @@
+2026-04-25T22:35:36 [INFO] Orchestrator starting. RunId=20260425-223535 RunMode=Full
+2026-04-25T22:35:36 [INFO] Running inventory merge
+2026-04-25T22:35:36 [INFO] Running remote OU resolution via 10.30.2.20 in mode ResolveOnly
+2026-04-25T22:35:38 [INFO] Planning waves
+2026-04-25T22:35:39 [INFO] Starting wave 001
+2026-04-25T22:40:25 [ERROR] Migration stage failed for 1 computer(s). Stopping workflow before validation/ADMT.

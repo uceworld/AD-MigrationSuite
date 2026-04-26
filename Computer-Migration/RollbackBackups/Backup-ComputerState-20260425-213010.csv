@@ -1,0 +1,2 @@
+﻿"ComputerName","IPAddress","FinalStatus","DurationSec","Notes"
+"LAB-MEMBER-01","10.30.2.40","BackupFailed","183.27","Backup worker appears stalled for 99 seconds. LastTail=2026-04-25T21:31:47 [INFO] SMB share metadata collection skipped by policy | 2026-04-25T21:31:47 [INFO] Step=ExportLocalGroups | 2026-04-25T21:31:47 [INFO] Step=ExportSessionAndNetwork"

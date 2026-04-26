@@ -1,0 +1,10 @@
+﻿{
+    "RunId":  "20260422-085843",
+    "FinalStatus":  "AdmtTranslated",
+    "FailedObjectCount":  0,
+    "MissingObjectCount":  0,
+    "OutcomeFile":  "C:\\AD-MigrationSuite\\Group-Migration\\Results\\GroupAdmt-20260422-085843\\group-batch-outcomes.csv",
+    "StdOutFile":  "C:\\AD-MigrationSuite\\Group-Migration\\Results\\GroupAdmt-20260422-085843\\group-admt-stdout.log",
+    "StdErrFile":  "C:\\AD-MigrationSuite\\Group-Migration\\Results\\GroupAdmt-20260422-085843\\group-admt-stderr.log",
+    "EventFile":  "C:\\AD-MigrationSuite\\Group-Migration\\Results\\GroupAdmt-20260422-085843\\group-admt-events.csv"
+}

@@ -1,0 +1,2 @@
+﻿"ComputerName","IPAddress","TargetMembershipOk","DnsCutoverOk","SecureChannelOk","FinalStatus","Notes"
+"LAB-MEMBER-01","10.30.2.40","False","False","False","ValidationFailed","Cannot verify the secure channel password for the local computer. The local computer is not currently part of a domain."

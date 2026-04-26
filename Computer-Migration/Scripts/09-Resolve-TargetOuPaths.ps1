@@ -32,6 +32,11 @@ $rules = @(Import-Csv $config.InventoryFiles.OuRules | Where-Object { $_.Enabled
 $inventoryJson = $inventory | ConvertTo-Json -Depth 10 -Compress
 $rulesJson = $rules | ConvertTo-Json -Depth 10 -Compress
 
+$enableSourceOuMirroring = [bool](Get-ConfigDefault -Config $config -Name "EnableSourceOuMirroring" -Fallback $false)
+$createMirroredTargetOusWhenMissing = [bool](Get-ConfigDefault -Config $config -Name "CreateMirroredTargetOusWhenMissing" -Fallback $false)
+$useFallbackOuWhenMirroredOuMissing = [bool](Get-ConfigDefault -Config $config -Name "UseFallbackOuWhenMirroredOuMissing" -Fallback $true)
+$validateResolvedTargetOuExists = [bool](Get-ConfigDefault -Config $config -Name "ValidateResolvedTargetOuExists" -Fallback $true)
+
 Write-MigrationLog -LogPath $logPath -Message "Running OU resolution on $executionHost in mode $Mode"
 
 $updatedInventory = Invoke-TrustedRemoteCommand -ComputerName $executionHost -Credential $targetCred -LogPath $logPath -ArgumentList @(
@@ -39,14 +44,22 @@ $updatedInventory = Invoke-TrustedRemoteCommand -ComputerName $executionHost -Cr
     $rulesJson,
     $config.TargetDomainDn,
     $config.Defaults.FallbackTargetOu,
-    $Mode
+    $Mode,
+    $enableSourceOuMirroring,
+    $createMirroredTargetOusWhenMissing,
+    $useFallbackOuWhenMirroredOuMissing,
+    $validateResolvedTargetOuExists
 ) -ScriptBlock {
     param(
         [string]$InventoryJson,
         [string]$RulesJson,
         [string]$TargetDomainDn,
         [string]$FallbackTargetOu,
-        [string]$Mode
+        [string]$Mode,
+        [bool]$EnableSourceOuMirroring,
+        [bool]$CreateMirroredTargetOusWhenMissing,
+        [bool]$UseFallbackOuWhenMirroredOuMissing,
+        [bool]$ValidateResolvedTargetOuExists
     )
 
     $ErrorActionPreference = "Stop"
@@ -60,6 +73,21 @@ $updatedInventory = Invoke-TrustedRemoteCommand -ComputerName $executionHost -Cr
     $parsedRules = ConvertFrom-Json -InputObject $RulesJson
     if ($parsedRules) {
         if ($parsedRules -is [System.Array]) { $rules = @($parsedRules) } else { $rules = @($parsedRules) }
+    }
+
+    function Set-RowProperty {
+        param(
+            [Parameter(Mandatory = $true)][psobject]$Row,
+            [Parameter(Mandatory = $true)][string]$Name,
+            $Value
+        )
+
+        if ($Row.PSObject.Properties.Name -contains $Name) {
+            $Row.$Name = $Value
+        }
+        else {
+            $Row | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force
+        }
     }
 
     function Resolve-MirroredTargetOu {
@@ -86,6 +114,18 @@ $updatedInventory = Invoke-TrustedRemoteCommand -ComputerName $executionHost -Cr
         return (($ouParts -join ',') + "," + $TargetDomainDn)
     }
 
+    function Test-TargetOuExists {
+        param(
+            [string]$OuDn
+        )
+
+        if ([string]::IsNullOrWhiteSpace($OuDn)) {
+            return $false
+        }
+
+        return ($null -ne (Get-ADOrganizationalUnit -Identity $OuDn -ErrorAction SilentlyContinue))
+    }
+
     function New-TargetOuPath {
         param(
             [string]$OuDn
@@ -108,8 +148,7 @@ $updatedInventory = Invoke-TrustedRemoteCommand -ComputerName $executionHost -Cr
         for ($index = $ouOnly.Count - 1; $index -ge 0; $index--) {
             $currentOuDn = ($ouOnly[$index..($ouOnly.Count - 1)] -join ',') + "," + $domainDn
 
-            $existing = Get-ADOrganizationalUnit -LDAPFilter "(distinguishedName=$currentOuDn)" -ErrorAction SilentlyContinue
-            if ($existing) {
+            if (Test-TargetOuExists -OuDn $currentOuDn) {
                 continue
             }
 
@@ -132,6 +171,7 @@ $updatedInventory = Invoke-TrustedRemoteCommand -ComputerName $executionHost -Cr
 
         $resolved = $null
         $modeUsed = $null
+        $resolutionNotes = @()
 
         if (-not [string]::IsNullOrWhiteSpace($row.TargetOUOverride)) {
             $resolved = $row.TargetOUOverride
@@ -147,13 +187,43 @@ $updatedInventory = Invoke-TrustedRemoteCommand -ComputerName $executionHost -Cr
                         break
                     }
 
-                    if ($rule.MirrorAllowed -eq "True") {
-                        $resolved = Resolve-MirroredTargetOu -SourceOu $row.SourceOU -TargetDomainDn $TargetDomainDn
-                        $modeUsed = "MirroredSourceOu"
-                        break
+                    $ruleMirrorAllowed = ($rule.MirrorAllowed -eq "True")
+                    $ruleAutoCreateAllowed = ($rule.AutoCreateAllowed -eq "True")
+
+                    if ($ruleMirrorAllowed -and $EnableSourceOuMirroring) {
+                        $mirroredOu = Resolve-MirroredTargetOu -SourceOu $row.SourceOU -TargetDomainDn $TargetDomainDn
+
+                        if (-not [string]::IsNullOrWhiteSpace($mirroredOu)) {
+                            if (Test-TargetOuExists -OuDn $mirroredOu) {
+                                $resolved = $mirroredOu
+                                $modeUsed = "RuleMirroredExisting"
+                                break
+                            }
+
+                            if ($Mode -eq "ResolveAndCreate" -and $CreateMirroredTargetOusWhenMissing -and $ruleAutoCreateAllowed) {
+                                New-TargetOuPath -OuDn $mirroredOu
+                                $resolved = $mirroredOu
+                                $modeUsed = "RuleMirroredCreated"
+                                break
+                            }
+
+                            if ($UseFallbackOuWhenMirroredOuMissing -and -not [string]::IsNullOrWhiteSpace($rule.FallbackTargetOu)) {
+                                $resolved = $rule.FallbackTargetOu
+                                $modeUsed = "RuleFallbackAfterMirrorMissing"
+                                $resolutionNotes += "Requested mirrored OU missing"
+                                break
+                            }
+
+                            if (-not $UseFallbackOuWhenMirroredOuMissing) {
+                                $resolved = $mirroredOu
+                                $modeUsed = "RuleMirroredUnvalidated"
+                                $resolutionNotes += "Requested mirrored OU missing"
+                                break
+                            }
+                        }
                     }
 
-                    if (-not [string]::IsNullOrWhiteSpace($rule.FallbackTargetOu)) {
+                    if (-not $resolved -and -not [string]::IsNullOrWhiteSpace($rule.FallbackTargetOu)) {
                         $resolved = $rule.FallbackTargetOu
                         $modeUsed = "RuleFallback"
                         break
@@ -163,9 +233,34 @@ $updatedInventory = Invoke-TrustedRemoteCommand -ComputerName $executionHost -Cr
         }
 
         if (-not $resolved) {
-            $resolved = Resolve-MirroredTargetOu -SourceOu $row.SourceOU -TargetDomainDn $TargetDomainDn
-            if ($resolved) {
-                $modeUsed = "MirroredSourceOu"
+            if ($EnableSourceOuMirroring) {
+                $mirroredOu = Resolve-MirroredTargetOu -SourceOu $row.SourceOU -TargetDomainDn $TargetDomainDn
+
+                if (-not [string]::IsNullOrWhiteSpace($mirroredOu)) {
+                    if (Test-TargetOuExists -OuDn $mirroredOu) {
+                        $resolved = $mirroredOu
+                        $modeUsed = "GlobalMirroredExisting"
+                    }
+                    elseif ($Mode -eq "ResolveAndCreate" -and $CreateMirroredTargetOusWhenMissing) {
+                        New-TargetOuPath -OuDn $mirroredOu
+                        $resolved = $mirroredOu
+                        $modeUsed = "GlobalMirroredCreated"
+                    }
+                    elseif ($UseFallbackOuWhenMirroredOuMissing) {
+                        $resolved = $FallbackTargetOu
+                        $modeUsed = "GlobalFallbackAfterMirrorMissing"
+                        $resolutionNotes += "Requested mirrored OU missing"
+                    }
+                    else {
+                        $resolved = $mirroredOu
+                        $modeUsed = "GlobalMirroredUnvalidated"
+                        $resolutionNotes += "Requested mirrored OU missing"
+                    }
+                }
+            }
+            else {
+                $resolved = $FallbackTargetOu
+                $modeUsed = "GlobalFallback"
             }
         }
 
@@ -174,21 +269,36 @@ $updatedInventory = Invoke-TrustedRemoteCommand -ComputerName $executionHost -Cr
             $modeUsed = "GlobalFallback"
         }
 
-        if ($Mode -eq "ResolveAndCreate") {
-            New-TargetOuPath -OuDn $resolved
+        $resolvedExists = $true
+        if ($ValidateResolvedTargetOuExists) {
+            $resolvedExists = Test-TargetOuExists -OuDn $resolved
         }
 
-        $row.TargetOUResolved = $resolved
-        $row.TargetOUResolutionMode = $modeUsed
-        $row.UpdatedUtc = (Get-Date).ToUniversalTime().ToString("o")
+        if (-not $resolvedExists) {
+            if ($resolved -ne $FallbackTargetOu -and $UseFallbackOuWhenMirroredOuMissing -and (Test-TargetOuExists -OuDn $FallbackTargetOu)) {
+                $resolutionNotes += "Resolved OU missing; switched to fallback OU"
+                $resolved = $FallbackTargetOu
+                $modeUsed = "GlobalFallbackAfterValidation"
+                $resolvedExists = $true
+            }
+            else {
+                $resolutionNotes += "Resolved OU does not exist in target AD"
+            }
+        }
+
+        Set-RowProperty -Row $row -Name "TargetOUResolved" -Value $resolved
+        Set-RowProperty -Row $row -Name "TargetOUResolutionMode" -Value $modeUsed
+        Set-RowProperty -Row $row -Name "TargetOUResolvedExists" -Value ([string]$resolvedExists)
+        Set-RowProperty -Row $row -Name "TargetOUResolutionNotes" -Value ($resolutionNotes -join "; ")
+        Set-RowProperty -Row $row -Name "UpdatedUtc" -Value ((Get-Date).ToUniversalTime().ToString("o"))
     }
 
     $inventory
 }
 
 $updatedInventory |
-    Select-Object ComputerName, DnsHostName, DistinguishedName, SourceOU, SourceDomain, TargetDomain, IPAddress, OperatingSystem, Enabled, IsDomainController, LastLogonDate, Description, Site, DiscoveredUtc, DiscoverySource, InScope, ExclusionReason, Wave, Batch, Criticality, Owner, SupportTeam, MaintenanceWindow, TargetOUOverride, PreferredLandingModel, Notes, TargetOUResolved, TargetOUResolutionMode, InventoryStatus, PrecheckStatus, BackupStatus, MoveStatus, AdmtStatus, ValidationStatus, LastRunId, LastSuccessfulStage, LastError, RetryCount, UpdatedUtc |
+    Select-Object ComputerName, DnsHostName, DistinguishedName, SourceOU, SourceDomain, TargetDomain, IPAddress, OperatingSystem, Enabled, IsDomainController, LastLogonDate, Description, Site, DiscoveredUtc, DiscoverySource, InScope, ExclusionReason, Wave, Batch, Criticality, Owner, SupportTeam, MaintenanceWindow, TargetOUOverride, PreferredLandingModel, Notes, TargetOUResolved, TargetOUResolutionMode, TargetOUResolvedExists, TargetOUResolutionNotes, InventoryStatus, PrecheckStatus, BackupStatus, MoveStatus, AdmtStatus, ValidationStatus, LastRunId, LastSuccessfulStage, LastError, RetryCount, UpdatedUtc |
     Export-Csv -Path $config.InventoryFiles.Merged -NoTypeInformation -Encoding UTF8
 
 Write-MigrationLog -LogPath $logPath -Level SUCCESS -Message "OU resolution completed"
-$updatedInventory | Select-Object ComputerName, InScope, SourceOU, TargetOUResolved, TargetOUResolutionMode | Format-Table -AutoSize
+$updatedInventory | Select-Object ComputerName, InScope, SourceOU, TargetOUResolved, TargetOUResolutionMode, TargetOUResolvedExists, TargetOUResolutionNotes | Format-Table -AutoSize

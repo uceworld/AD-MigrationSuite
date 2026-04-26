@@ -1,0 +1,2 @@
+2026-04-21T16:20:14 [INFO] Starting group orchestrator RunId=20260421-162014 RunMode=Full StartFresh=True
+2026-04-21T16:21:16 [ERROR] Stage script failed: C:\AD-MigrationSuite\Group-Migration\Scripts\11-Test-GroupMigrationWavePrechecks.ps1

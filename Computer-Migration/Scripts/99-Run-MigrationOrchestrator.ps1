@@ -1,5 +1,5 @@
 ﻿param(
-    [ValidateSet("Full", "Resume", "RetryFailed", "RetryAdmt", "DiscoveryOnly", "PlanOnly")]
+    [ValidateSet("Full", "Resume", "RetryFailed", "RetryAdmt", "DiscoveryOnly", "PlanOnly", "RedeemBrokenState")]
     [string]$RunMode = "Full",
     [string]$ConfigPath = "C:\AD-MigrationSuite\Computer-Migration\Config\MigrationAutomationConfig.json",
     [string]$RunId = "",
@@ -57,14 +57,14 @@ function Test-AllRowsStatus {
     return $true
 }
 
-function Convert-InventoryRowsToReadyRows {
+function Convert-InventoryRowsToStatusRows {
     param([Parameter(Mandatory)][array]$Rows)
 
     foreach ($row in $Rows) {
         [pscustomobject]@{
             ComputerName = $row.ComputerName
             IPAddress = $row.IPAddress
-            FinalStatus = "ReadyForAdmt"
+            FinalStatus = $row.MoveStatus
             Notes = "Derived from master inventory existing move state"
         }
     }
@@ -95,8 +95,10 @@ try {
     }
 
     $resumeSkipCompletedStages = [bool](Get-ConfigDefault -Config $config -Name "ResumeSkipCompletedStages" -Fallback $true)
+    $enableBrokenStateRedemption = if ($RunMode -eq "RedeemBrokenState") { $true } else { [bool](Get-ConfigDefault -Config $config -Name "EnableBrokenStateRedemption" -Fallback $false) }
+    $notifyOperatorOnBrokenState = [bool](Get-ConfigDefault -Config $config -Name "NotifyOperatorOnBrokenState" -Fallback $true)
+    $failWaveOnBrokenStateWhenAutoRecoverDisabled = [bool](Get-ConfigDefault -Config $config -Name "FailWaveOnBrokenStateWhenAutoRecoverDisabled" -Fallback $true)
 
-    # RetryAdmt must use existing merged state as source of truth and avoid destructive rebuild steps.
     if ($RunMode -eq "RetryAdmt") {
         Assert-PathExists -Path $config.InventoryFiles.Merged -Description "Merged inventory"
         $masterInventory = @(Import-Csv $config.InventoryFiles.Merged | Where-Object { $_.InScope -eq "True" })
@@ -132,7 +134,7 @@ try {
 
             Write-MigrationLog -LogPath $logPath -Level WARN -Message "Wave $waveId running ADMT-only retry path from existing merged inventory state."
 
-            $migrationRows = @(Convert-InventoryRowsToReadyRows -Rows $currentWaveRows)
+            $migrationRows = @(Convert-InventoryRowsToStatusRows -Rows $currentWaveRows)
 
             New-Item -Path $paths.WaveFolder -ItemType Directory -Force | Out-Null
             $null = New-ReadyListFromRows -Rows $migrationRows -Path $paths.AdmtReadyList
@@ -214,7 +216,7 @@ try {
     $generatedExists = Test-Path $config.InventoryFiles.Generated
     $discoveryNeeded = (-not $generatedExists) -or (-not [bool]$config.Defaults.UseExistingGeneratedInventoryIfPresent)
 
-    if ($RunMode -in @("Full", "PlanOnly", "DiscoveryOnly", "Resume", "RetryFailed")) {
+    if ($RunMode -in @("Full", "PlanOnly", "DiscoveryOnly", "Resume", "RetryFailed", "RedeemBrokenState")) {
         if ($discoveryNeeded -and [bool]$config.Defaults.AutoDiscoverIfGeneratedMissing) {
             Write-MigrationLog -LogPath $logPath -Message "Running remote inventory discovery via $sourceDiscoveryHost"
             Invoke-StageScript -ScriptPath (Join-Path $config.ScriptRoot "07-Discover-SourceInventory.ps1") -Arguments @{
@@ -316,9 +318,24 @@ try {
         if ($RunMode -eq "Resume" -or $RunMode -eq "RetryFailed") {
             if ($resumeSkipCompletedStages) {
                 $skipPrecheck = Test-AllRowsStatus -Rows $currentWaveRows -PropertyName "PrecheckStatus" -AllowedValues @("PrecheckPassed")
-                $skipBackup = Test-AllRowsStatus -Rows $currentWaveRows -PropertyName "BackupStatus" -AllowedValues @("BackedUp", "SkippedExisting")
-                $skipMigration = Test-AllRowsStatus -Rows $currentWaveRows -PropertyName "MoveStatus" -AllowedValues @("ReadyForAdmt")
             }
+        }
+
+        $alreadyMovedStates = @("ReadyForAdmt","JoinedTargetAwaitingBootstrap")
+        $allAlreadyMoved = Test-AllRowsStatus -Rows $currentWaveRows -PropertyName "MoveStatus" -AllowedValues $alreadyMovedStates
+
+        if (Test-AllRowsStatus -Rows $currentWaveRows -PropertyName "BackupStatus" -AllowedValues @("BackedUp","SkippedExisting")) {
+            $skipBackup = $true
+        }
+        elseif ($allAlreadyMoved) {
+            $skipBackup = $true
+        }
+
+        if ($allAlreadyMoved) {
+            $skipMigration = $true
+        }
+        elseif (($RunMode -eq "Resume" -or $RunMode -eq "RetryFailed") -and $resumeSkipCompletedStages) {
+            $skipMigration = Test-AllRowsStatus -Rows $currentWaveRows -PropertyName "MoveStatus" -AllowedValues @("ReadyForAdmt")
         }
 
         $migrationRows = @()
@@ -346,7 +363,7 @@ try {
             }
 
             if ($skipBackup) {
-                Write-MigrationLog -LogPath $logPath -Level WARN -Message "Wave $waveId backup skipped because all rows are already backed up."
+                Write-MigrationLog -LogPath $logPath -Level WARN -Message "Wave $waveId backup skipped because existing state indicates the machine was already backed up or moved."
             }
             else {
                 Invoke-StageScript -ScriptPath (Join-Path $config.ScriptRoot "05-Backup-ComputerState.ps1") -Arguments @{
@@ -363,15 +380,17 @@ try {
             }
 
             if ($skipMigration) {
-                Write-MigrationLog -LogPath $logPath -Level WARN -Message "Wave $waveId migration skipped because all rows are already ReadyForAdmt."
+                Write-MigrationLog -LogPath $logPath -Level WARN -Message "Wave $waveId migration skipped because existing move state indicates the machine already moved."
                 $currentWaveRows = Get-WaveInventoryRows -MasterInventoryPath $config.InventoryFiles.Merged -WaveId $waveId
-                $migrationRows = @(Convert-InventoryRowsToReadyRows -Rows $currentWaveRows)
+                $migrationRows = @(Convert-InventoryRowsToStatusRows -Rows $currentWaveRows)
             }
             else {
                 Invoke-StageScript -ScriptPath (Join-Path $config.ScriptRoot "02-Start-ComputerMigration.ps1") -Arguments @{
                     ConfigPath = $ConfigPath
                     ManifestPath = $paths.MigrationManifest
                     RunId = $run.RunId
+                    EnableBrokenStateRedemption = $enableBrokenStateRedemption
+                    NotifyOperatorOnBrokenState = $notifyOperatorOnBrokenState
                 }
 
                 $migrationResultPath = Join-Path $config.ResultRoot ("Phase1-MigrationResults-" + $run.RunId + ".csv")
@@ -380,55 +399,105 @@ try {
                 $migrationRows = @(Import-Csv $migrationResultPath)
                 Update-MasterInventoryStage -MasterInventoryPath $config.InventoryFiles.Merged -StatusRows $migrationRows -RunId $run.RunId -StageName "Migration"
 
-                $readyForAdmtPath = Join-Path $config.ResultRoot ("Phase1-ReadyForAdmt-" + $run.RunId + ".txt")
-                if (-not (Test-Path $readyForAdmtPath)) {
-                    $null = New-ReadyListFromRows -Rows $migrationRows -Path $readyForAdmtPath
+                $requiresRedemptionCount = @($migrationRows | Where-Object { $_.FinalStatus -eq "RequiresRedemption" }).Count
+                if ($requiresRedemptionCount -gt 0 -and -not $enableBrokenStateRedemption) {
+                    $message = "Wave $waveId encountered $requiresRedemptionCount broken/orphaned computer(s) that require redemption. Auto-recovery is disabled by policy."
+                    if ($notifyOperatorOnBrokenState) {
+                        Write-MigrationLog -LogPath $logPath -Level ERROR -Message $message
+                    }
+
+                    if ($failWaveOnBrokenStateWhenAutoRecoverDisabled) {
+                        throw $message
+                    }
+                }
+            }
+
+            $migrationResultPath = Join-Path $config.ResultRoot ("Phase1-MigrationResults-" + $run.RunId + ".csv")
+            if (-not (Test-Path $migrationResultPath)) {
+                $migrationRows | Export-Csv -Path $migrationResultPath -NoTypeInformation -Encoding UTF8
+            }
+
+            $pendingBootstrapCount = @($migrationRows | Where-Object { $_.FinalStatus -eq "JoinedTargetAwaitingBootstrap" }).Count
+            $readyCount = @($migrationRows | Where-Object { $_.FinalStatus -eq "ReadyForAdmt" }).Count
+
+            if ($pendingBootstrapCount -gt 0) {
+                Write-MigrationLog -LogPath $logPath -Level WARN -Message "Wave $waveId has $pendingBootstrapCount machine(s) awaiting target bootstrap/manageability recovery. Running validation recovery."
+
+                Invoke-StageScript -ScriptPath (Join-Path $config.ScriptRoot "12-Test-MigrationWaveValidation.ps1") -Arguments @{
+                    ConfigPath = $ConfigPath
+                    ManifestPath = $paths.ValidationManifest
+                    RunId = $run.RunId
                 }
 
+                $validationRecoveryPath = Join-Path $config.ResultRoot ("Wave-ValidationResults-" + $run.RunId + ".csv")
+                Assert-PathExists -Path $validationRecoveryPath -Description "Recovery validation result"
+                $validationRecoveryRows = @(Import-Csv $validationRecoveryPath)
+
+                foreach ($row in $migrationRows) {
+                    $match = $validationRecoveryRows | Where-Object { $_.ComputerName -eq $row.ComputerName } | Select-Object -First 1
+                    if ($match -and $match.FinalStatus -eq "Validated") {
+                        $row.FinalStatus = "ReadyForAdmt"
+                        $row.SecureChannelOk = $true
+                        $existingNotes = @()
+                        if (-not [string]::IsNullOrWhiteSpace($row.Notes)) {
+                            $existingNotes += $row.Notes
+                        }
+                        $existingNotes += "Recovered after target bootstrap/manageability returned"
+                        $row.Notes = ($existingNotes -join "; ")
+                    }
+                }
+
+                $migrationRows | Export-Csv -Path $migrationResultPath -NoTypeInformation -Encoding UTF8
+                Update-MasterInventoryStage -MasterInventoryPath $config.InventoryFiles.Merged -StatusRows $migrationRows -RunId $run.RunId -StageName "Migration"
+
+                $pendingBootstrapCount = @($migrationRows | Where-Object { $_.FinalStatus -eq "JoinedTargetAwaitingBootstrap" }).Count
                 $readyCount = @($migrationRows | Where-Object { $_.FinalStatus -eq "ReadyForAdmt" }).Count
 
-                if ($readyCount -eq 0) {
-                    Write-MigrationLog -LogPath $logPath -Level WARN -Message "Wave $waveId has no ReadyForAdmt rows from migration stage. Running recovery validation."
+                if ($pendingBootstrapCount -gt 0) {
+                    throw "Wave $waveId is waiting for target bootstrap/manageability recovery on $pendingBootstrapCount computer(s). Rerun after the target bootstrap/GPO has applied."
+                }
+            }
 
-                    Invoke-StageScript -ScriptPath (Join-Path $config.ScriptRoot "12-Test-MigrationWaveValidation.ps1") -Arguments @{
-                        ConfigPath = $ConfigPath
-                        ManifestPath = $paths.ValidationManifest
-                        RunId = $run.RunId
-                    }
+            if ($readyCount -eq 0) {
+                Write-MigrationLog -LogPath $logPath -Level WARN -Message "Wave $waveId has no ReadyForAdmt rows from migration stage. Running recovery validation."
 
-                    $validationRecoveryPath = Join-Path $config.ResultRoot ("Wave-ValidationResults-" + $run.RunId + ".csv")
-                    Assert-PathExists -Path $validationRecoveryPath -Description "Recovery validation result"
+                Invoke-StageScript -ScriptPath (Join-Path $config.ScriptRoot "12-Test-MigrationWaveValidation.ps1") -Arguments @{
+                    ConfigPath = $ConfigPath
+                    ManifestPath = $paths.ValidationManifest
+                    RunId = $run.RunId
+                }
 
-                    $validationRecoveryRows = @(Import-Csv $validationRecoveryPath)
+                $validationRecoveryPath = Join-Path $config.ResultRoot ("Wave-ValidationResults-" + $run.RunId + ".csv")
+                Assert-PathExists -Path $validationRecoveryPath -Description "Recovery validation result"
 
-                    foreach ($row in $migrationRows) {
-                        $match = $validationRecoveryRows | Where-Object { $_.ComputerName -eq $row.ComputerName } | Select-Object -First 1
-                        if ($match -and $match.FinalStatus -eq "Validated") {
-                            $row.FinalStatus = "ReadyForAdmt"
-                            $row.SecureChannelOk = $true
-                            $existingNotes = @()
-                            if (-not [string]::IsNullOrWhiteSpace($row.Notes)) {
-                                $existingNotes += $row.Notes
-                            }
-                            $existingNotes += "Recovered by validation stage after transient post-join remoting failure"
-                            $row.Notes = ($existingNotes -join "; ")
+                $validationRecoveryRows = @(Import-Csv $validationRecoveryPath)
+
+                foreach ($row in $migrationRows) {
+                    $match = $validationRecoveryRows | Where-Object { $_.ComputerName -eq $row.ComputerName } | Select-Object -First 1
+                    if ($match -and $match.FinalStatus -eq "Validated") {
+                        $row.FinalStatus = "ReadyForAdmt"
+                        $row.SecureChannelOk = $true
+                        $existingNotes = @()
+                        if (-not [string]::IsNullOrWhiteSpace($row.Notes)) {
+                            $existingNotes += $row.Notes
                         }
+                        $existingNotes += "Recovered by validation stage after transient post-join remoting failure"
+                        $row.Notes = ($existingNotes -join "; ")
                     }
-
-                    $migrationRows | Export-Csv -Path $migrationResultPath -NoTypeInformation -Encoding UTF8
-                    Update-MasterInventoryStage -MasterInventoryPath $config.InventoryFiles.Merged -StatusRows $migrationRows -RunId $run.RunId -StageName "Migration"
-
-                    $null = New-ReadyListFromRows -Rows $migrationRows -Path $readyForAdmtPath
-                    $readyCount = @($migrationRows | Where-Object { $_.FinalStatus -eq "ReadyForAdmt" }).Count
                 }
 
-                if ($readyCount -eq 0) {
-                    throw "Wave $waveId produced zero ReadyForAdmt computers even after recovery validation."
-                }
+                $migrationRows | Export-Csv -Path $migrationResultPath -NoTypeInformation -Encoding UTF8
+                Update-MasterInventoryStage -MasterInventoryPath $config.InventoryFiles.Merged -StatusRows $migrationRows -RunId $run.RunId -StageName "Migration"
+
+                $readyCount = @($migrationRows | Where-Object { $_.FinalStatus -eq "ReadyForAdmt" }).Count
+            }
+
+            if ($readyCount -eq 0) {
+                throw "Wave $waveId produced zero ReadyForAdmt computers even after recovery validation."
             }
         }
         else {
-            $migrationRows = @(Convert-InventoryRowsToReadyRows -Rows $currentWaveRows)
+            $migrationRows = @(Convert-InventoryRowsToStatusRows -Rows $currentWaveRows)
         }
 
         $readyForAdmtPath = Join-Path $config.ResultRoot ("Phase1-ReadyForAdmt-" + $run.RunId + ".txt")

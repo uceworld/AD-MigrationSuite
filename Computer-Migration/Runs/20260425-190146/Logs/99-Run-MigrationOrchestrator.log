@@ -1,0 +1,6 @@
+2026-04-25T19:01:47 [INFO] Orchestrator starting. RunId=20260425-190146 RunMode=Full
+2026-04-25T19:01:47 [INFO] Running inventory merge
+2026-04-25T19:01:47 [INFO] Running remote OU resolution via 10.30.2.20 in mode ResolveOnly
+2026-04-25T19:01:49 [INFO] Planning waves
+2026-04-25T19:01:50 [INFO] Starting wave 001
+2026-04-25T19:06:12 [ERROR] Backup stage failed for 1 computer(s). Stopping workflow before migration.

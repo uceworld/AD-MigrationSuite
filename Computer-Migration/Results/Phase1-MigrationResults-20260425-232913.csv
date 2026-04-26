@@ -1,0 +1,2 @@
+﻿"ComputerName","IPAddress","MembershipClassification","RedemptionUsed","MoveIssued","CameBackInTarget","DnsCutoverOk","SecureChannelOk","FinalStatus","Notes"
+"LAB-MEMBER-01","10.30.2.40","BrokenOrOrphaned","False","False","False","False","False","RequiresRedemption","Broken or orphaned membership state detected. Auto-recovery is disabled by policy."

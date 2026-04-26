@@ -1,0 +1,5 @@
+2026-04-26T12:07:42 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting session eviction
+2026-04-26T12:07:44 [SUCCESS] [LAB-MEMBER-01][10.30.2.40] Logged off sessions: labadmin[2]
+2026-04-26T12:07:44 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting ADMT readiness precheck
+2026-04-26T12:07:51 [INFO] Preparing remote ADMT run folders
+2026-04-26T12:07:52 [INFO] Copying ADMT worker script to ADMT server

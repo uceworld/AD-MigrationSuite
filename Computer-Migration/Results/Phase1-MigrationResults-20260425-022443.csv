@@ -1,0 +1,2 @@
+﻿"ComputerName","IPAddress","MoveIssued","CameBackInTarget","DnsCutoverOk","SecureChannelOk","FinalStatus","Notes"
+"LAB-MEMBER-01","10.30.2.40","False","False","False","False","MoveCommandFailed","Closing the remote server shell instance failed with the following error message : Access is denied. For more information, see the about_Remote_Troubleshooting Help topic."

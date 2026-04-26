@@ -85,5 +85,11 @@ $generated |
     Sort-Object ComputerName |
     Export-Csv -Path $generatedPath -NoTypeInformation -Encoding UTF8
 
+$computerCount = @($generated).Count
 Write-MigrationLog -LogPath $logPath -Level SUCCESS -Message "Generated inventory written to $generatedPath"
-$generated | Format-Table -AutoSize
+Write-MigrationLog -LogPath $logPath -Message "Discovered $computerCount computer(s)"
+
+[pscustomobject]@{
+    GeneratedFile = $generatedPath
+    DiscoveredCount = $computerCount
+} | Format-Table -AutoSize

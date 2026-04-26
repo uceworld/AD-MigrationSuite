@@ -1,0 +1,5 @@
+2026-04-25T11:14:09 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting migration
+2026-04-25T11:15:34 [INFO] [LAB-MEMBER-01][10.30.2.40] Probing current membership state
+2026-04-25T11:16:16 [INFO] [LAB-MEMBER-01][10.30.2.40] Membership probe: PartOfDomain=False Domain=ADMDP
+2026-04-25T11:16:16 [WARN] [LAB-MEMBER-01][10.30.2.40] Issuing join-only flow with restart because source membership is not healthy
+2026-04-25T11:17:01 [ERROR] [LAB-MEMBER-01][10.30.2.40] Move command failed: Computer 'LAB-MEMBER-01' failed to join domain 'peopleinc.local' from its current workgroup 'ADMDP' with following error message: The system cannot find the file specified.

@@ -1,0 +1,17 @@
+2026-04-25T19:01:58 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting backup
+2026-04-25T19:01:58 [INFO] [LAB-MEMBER-01][10.30.2.40] Opening remote session
+2026-04-25T19:01:59 [INFO] [LAB-MEMBER-01][10.30.2.40] Remote session opened
+2026-04-25T19:01:59 [INFO] [LAB-MEMBER-01][10.30.2.40] Ensuring remote worker root exists
+2026-04-25T19:01:59 [INFO] [LAB-MEMBER-01][10.30.2.40] Copying backup worker script to endpoint
+2026-04-25T19:02:00 [INFO] [LAB-MEMBER-01][10.30.2.40] Launching backup worker locally on endpoint
+2026-04-25T19:02:11 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=1/36 tail=2026-04-25T19:02:02 [INFO] Step=WorkerStarted
+2026-04-25T19:02:31 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=3/36 tail=2026-04-25T19:02:02 [INFO] Step=WorkerStarted
+2026-04-25T19:03:01 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=6/36 tail=2026-04-25T19:02:02 [INFO] Step=WorkerStarted
+2026-04-25T19:03:31 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=9/36 tail=2026-04-25T19:03:23 [INFO] Step=ExportProfileRegistry | 2026-04-25T19:03:23 [INFO] Step=ExportUserProfiles | 2026-04-25T19:03:23 [INFO] Step=ExportSmbMetadata
+2026-04-25T19:04:01 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=12/36 tail=2026-04-25T19:03:23 [INFO] Step=ExportProfileRegistry | 2026-04-25T19:03:23 [INFO] Step=ExportUserProfiles | 2026-04-25T19:03:23 [INFO] Step=ExportSmbMetadata
+2026-04-25T19:04:32 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=15/36 tail=2026-04-25T19:04:05 [WARN] SMB share metadata export skipped/failed: The RPC server is too busy to complete this operation.  | 2026-04-25T19:04:05 [INFO] Step=ExportLocalGroups | 2026-04-25T19:04:05 [INFO] Step=ExportSessionNetworkAcl
+2026-04-25T19:05:02 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=18/36 tail=2026-04-25T19:04:05 [WARN] SMB share metadata export skipped/failed: The RPC server is too busy to complete this operation.  | 2026-04-25T19:04:05 [INFO] Step=ExportLocalGroups | 2026-04-25T19:04:05 [INFO] Step=ExportSessionNetworkAcl
+2026-04-25T19:05:32 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=21/36 tail=2026-04-25T19:04:05 [WARN] SMB share metadata export skipped/failed: The RPC server is too busy to complete this operation.  | 2026-04-25T19:04:05 [INFO] Step=ExportLocalGroups | 2026-04-25T19:04:05 [INFO] Step=ExportSessionNetworkAcl
+2026-04-25T19:06:02 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=24/36 tail=2026-04-25T19:04:05 [WARN] SMB share metadata export skipped/failed: The RPC server is too busy to complete this operation.  | 2026-04-25T19:04:05 [INFO] Step=ExportLocalGroups | 2026-04-25T19:04:05 [INFO] Step=ExportSessionNetworkAcl
+2026-04-25T19:06:12 [ERROR] [LAB-MEMBER-01][10.30.2.40] Backup failed: Backup worker appears stalled for 127 seconds. LastTail=2026-04-25T19:04:05 [WARN] SMB share metadata export skipped/failed: The RPC server is too busy to complete this operation.  | 2026-04-25T19:04:05 [INFO] Step=ExportLocalGroups | 2026-04-25T19:04:05 [INFO] Step=ExportSessionNetworkAcl
+2026-04-25T19:06:12 [INFO] [LAB-MEMBER-01][10.30.2.40] Closing remote session

@@ -1,0 +1,7 @@
+2026-04-26T10:02:49 [INFO] Orchestrator starting. RunId=20260426-100249 RunMode=Full
+2026-04-26T10:02:49 [INFO] Running inventory merge
+2026-04-26T10:02:50 [INFO] Running remote OU resolution via 10.30.2.20 in mode ResolveOnly
+2026-04-26T10:02:52 [INFO] Planning waves
+2026-04-26T10:02:54 [INFO] Starting wave 001
+2026-04-26T10:03:09 [WARN] Wave 001 backup skipped because existing state indicates the machine was already backed up or moved.
+2026-04-26T10:05:26 [ERROR] Wave 001 ADMT stage failed. Review: C:\AD-MigrationSuite\Computer-Migration\Results\SecurityTranslation-20260426-100249\ADMT-SecurityTranslation-20260426-100249.txt

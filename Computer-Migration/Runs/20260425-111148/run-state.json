@@ -1,0 +1,17 @@
+﻿{
+    "RunId":  "20260425-111148",
+    "RunMode":  "Full",
+    "StartedUtc":  "2026-04-25T11:11:48.0892566Z",
+    "UpdatedUtc":  "2026-04-25T11:18:24.7020845Z",
+    "Status":  "Failed",
+    "GlobalStages":  {
+                         "Bootstrap":  "Completed",
+                         "Discovery":  "Completed",
+                         "Merge":  "Completed",
+                         "OuResolution":  "Completed",
+                         "WavePlanning":  "Completed"
+                     },
+    "Waves":  {
+
+              }
+}

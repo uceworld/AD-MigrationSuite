@@ -99,6 +99,11 @@ $config = [ordered]@{
         AutoResolveOu = $true
         AutoCreateOu = $false
 
+        EnableSourceOuMirroring = $false
+        CreateMirroredTargetOusWhenMissing = $false
+        UseFallbackOuWhenMirroredOuMissing = $true
+        ValidateResolvedTargetOuExists = $true
+
         ResumeSkipCompletedStages = $true
 
         PrecheckThrottle = 25
@@ -109,7 +114,6 @@ $config = [ordered]@{
 
         AllowedInteractiveUsers = @("LocalMigrationAdmin")
 
-        # Legacy defaults kept for compatibility, but auto-assignment should own wave/batch for unoverridden rows.
         DefaultWave = "001"
         DefaultBatch = "001"
 
@@ -120,8 +124,7 @@ $config = [ordered]@{
         )
         AdmtHeartbeatSeconds = 60
 
-        # Auto wave / batch assignment policy
-        DefaultInScopeForDiscoveredRows = $false
+        DefaultInScopeForDiscoveredRows = $true
         AutoAssignWavesForUnmappedRows = $true
         AutoWaveSize = 100
         AutoBatchSize = 25
@@ -137,6 +140,27 @@ $config = [ordered]@{
         PreserveExistingWaveAssignments = $true
         PreserveExistingBatchAssignments = $true
         AllowAutoBatchWithinExplicitWave = $true
+
+        EnableBrokenStateRedemption = $true
+        NotifyOperatorOnBrokenState = $true
+        FailWaveOnBrokenStateWhenAutoRecoverDisabled = $true
+        BrokenStateTargetDnsCutoverBeforeJoin = $true
+        BrokenStateWaitMaxAttempts = 40
+        BrokenStateWaitDelaySeconds = 30
+        BrokenStateValidationMaxAttempts = 18
+        BrokenStateValidationDelaySeconds = 20
+
+        LightweightBackupMode = $true
+        IncludeSmbMetadataInBackup = $false
+        IncludeRootAclSnapshotInBackup = $false
+        IncludeQueryUserInBackup = $false
+        IncludeNetShareInBackup = $false
+        QueryUserInformationalOnly = $true
+        NetShareInformationalOnly = $true
+        BackupWorkerMaxAttempts = 24
+        BackupWorkerPollSeconds = 10
+        BackupWorkerStallSeconds = 90
+        BackupWorkerStartGraceAttempts = 3
     }
 }
 

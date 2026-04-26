@@ -1,0 +1,101 @@
+===== bucket-001 | Migrated/Users/Source-Bulk-Users =====
+
+Domain          Domain Controllers                     
+--------------- ---------------------------------------
+admdp.local
+                Source=\\LAB-LEGACY-A-DC.admdp.local
+                Target=(none)
+
+peopleinc.local
+                Source=(none)
+                Target=\\LAB-TARGET-DC1.peopleinc.local
+
+Domain          Domain Controllers                     
+--------------- ---------------------------------------
+admdp.local
+                Source=\\LAB-LEGACY-A-DC.admdp.local
+                Target=(none)
+
+peopleinc.local
+                Source=(none)
+                Target=\\LAB-TARGET-DC1.peopleinc.local
+
+User migration has started with task identifier of 54.
+
+Object='admdp.local/MigSeed/Users/Workforce/APAC/Japan/FieldOperations/Operations/Users/Abigail Adebayo' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Abigail Adebayo,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadebayo1422'.
+Object='admdp.local/MigSeed/Users/Workforce/APAC/Japan/FieldOperations/Operations/Users/Abigail Adegbite' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Abigail Adegbite,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadegbite5382'.
+Object='admdp.local/MigSeed/Users/Workforce/APAC/Japan/FieldOperations/Operations/Users/Abigail Adesina' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Abigail Adesina,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadesina3942'.
+Object='admdp.local/MigSeed/Users/Workforce/APAC/Japan/FieldOperations/Operations/Users/Abigail Adeyemi' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Abigail Adeyemi,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadeyemi0342'.
+Object='admdp.local/MigSeed/Users/Workforce/AMER/Canada/FieldOperations/Operations/Users/Adaobi Abubakar' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Adaobi Abubakar,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aabubakar2259'.
+Object='admdp.local/MigSeed/Users/Workforce/AMER/Canada/FieldOperations/Operations/Users/Adaobi Afolabi' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Adaobi Afolabi,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aafolabi0819'.
+Object='admdp.local/MigSeed/Users/Workforce/AMER/Canada/FieldOperations/Operations/Users/Amelia Adebayo' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Amelia Adebayo,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadebayo1419'.
+Object='admdp.local/MigSeed/Users/Workforce/AMER/Canada/FieldOperations/Operations/Users/Amelia Adegbite' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Amelia Adegbite,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadegbite5379'.
+Object='admdp.local/MigSeed/Users/Workforce/AMER/Canada/FieldOperations/Operations/Users/Amelia Adesina' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Amelia Adesina,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadesina3939'.
+Object='admdp.local/MigSeed/Users/Workforce/AMER/Canada/FieldOperations/Operations/Users/Amelia Adeyemi' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Amelia Adeyemi,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadeyemi0339'.
+Object='admdp.local/MigSeed/Users/Workforce/AMER/Mexico/Corporate/Legal/Users/Amina Abubakar' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Amina Abubakar,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aabubakar2251'.
+Object='admdp.local/MigSeed/Users/Workforce/AMER/Mexico/Corporate/Legal/Users/Amina Afolabi' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Amina Afolabi,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aafolabi0811'.
+Object='admdp.local/MigSeed/Users/Workforce/AMER/Mexico/Corporate/InternalAudit/Users/Anthony Adeyemi' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Anthony Adeyemi,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadeyemi0319'.
+Object='admdp.local/MigSeed/Users/Workforce/APAC/Australia/FieldOperations/Procurement/Users/Aria Adebayo' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Aria Adebayo,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadebayo1429'.
+Object='admdp.local/MigSeed/Users/Workforce/APAC/Australia/FieldOperations/Procurement/Users/Aria Adegbite' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Aria Adegbite,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadegbite5389'.
+Object='admdp.local/MigSeed/Users/Workforce/APAC/India/Corporate/Legal/Users/Austin Adebayo' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Austin Adebayo,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadebayo1409'.
+Object='admdp.local/MigSeed/Users/Workforce/APAC/India/Corporate/Legal/Users/Austin Adegbite' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Austin Adegbite,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadegbite5369'.
+Object='admdp.local/MigSeed/Users/Workforce/APAC/India/Corporate/Legal/Users/Austin Adesina' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Austin Adesina,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadesina3929'.
+Object='admdp.local/MigSeed/Users/Workforce/APAC/India/Corporate/Legal/Users/Austin Adeyemi' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Austin Adeyemi,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadeyemi0329'.
+Object='admdp.local/MigSeed/Users/Workforce/EMEA/UnitedKingdom/Corporate/Legal/Users/Ava Adebayo' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Ava Adebayo,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadebayo1415'.
+Object='admdp.local/MigSeed/Users/Workforce/EMEA/UnitedKingdom/Corporate/Legal/Users/Ava Adegbite' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Ava Adegbite,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadegbite5375'.
+Object='admdp.local/MigSeed/Users/Workforce/EMEA/UnitedKingdom/Corporate/Legal/Users/Ava Adesina' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Ava Adesina,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadesina3935'.
+Object='admdp.local/MigSeed/Users/Workforce/EMEA/UnitedKingdom/Corporate/Legal/Users/Ava Adeyemi' Object Migration Status='Completed with Warnings or Errors'
+    WRN:7124 Target object 'CN=Ava Adeyemi,OU=Source-Bulk-Users,OU=Users,OU=Migrated,DC=peopleinc,DC=local' already exists. The conflicting attribute is sAMAccountName = 'aadeyemi0335'.
+
+Task with task identifier of 54 completed with warnings or errors. See migration log at 'c:\Windows\ADMT\Logs\Migration000054.log' for further details.
+
+The migration log was stored in the database. The migration log can be retrieved from the database by using the 'ADMT TASK' command.
+===== bucket-002 | Migrated/Users/Source-Isolated-Users =====
+
+Domain          Domain Controllers                     
+--------------- ---------------------------------------
+admdp.local
+                Source=\\LAB-LEGACY-A-DC.admdp.local
+                Target=(none)
+
+peopleinc.local
+                Source=(none)
+                Target=\\LAB-TARGET-DC1.peopleinc.local
+
+Domain          Domain Controllers                     
+--------------- ---------------------------------------
+admdp.local
+                Source=\\LAB-LEGACY-A-DC.admdp.local
+                Target=(none)
+
+peopleinc.local
+                Source=(none)
+                Target=\\LAB-TARGET-DC1.peopleinc.local
+
+User migration has started with task identifier of 55.
+
+
+The migration log was stored in the database. The migration log can be retrieved from the database by using the 'ADMT TASK' command.
+Unable to migrate users. Unable to bind to container 'Migrated/Users/Source-Isolated-Users'.  Unable to get distinguished name for 'peopleinc.local/Migrated/Users/Source-Isolated-Users'.  : The parameter is incorrect. (0x80070057)

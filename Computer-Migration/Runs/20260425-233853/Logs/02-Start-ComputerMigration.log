@@ -1,0 +1,50 @@
+2026-04-25T23:40:44 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting migration
+2026-04-25T23:42:06 [INFO] [LAB-MEMBER-01][10.30.2.40] Probing current membership state
+2026-04-25T23:42:47 [INFO] [LAB-MEMBER-01][10.30.2.40] Membership probe: PartOfDomain=False Domain=ADMDP Classification=BrokenOrOrphaned
+2026-04-25T23:42:47 [WARN] [LAB-MEMBER-01][10.30.2.40] Broken/orphaned state detected. Starting redemption flow.
+2026-04-25T23:42:47 [INFO] [LAB-MEMBER-01][10.30.2.40] Applying target DNS before redemption join
+2026-04-25T23:42:57 [SUCCESS] [LAB-MEMBER-01][10.30.2.40] Target DNS applied for redemption
+2026-04-25T23:42:57 [INFO] [LAB-MEMBER-01][10.30.2.40] Validating target DNS resolution from machine before redemption join
+2026-04-25T23:42:58 [SUCCESS] [LAB-MEMBER-01][10.30.2.40] Target DNS resolution validated for redemption
+2026-04-25T23:42:58 [WARN] [LAB-MEMBER-01][10.30.2.40] Issuing redemption join-only command with restart
+2026-04-25T23:45:04 [SUCCESS] [LAB-MEMBER-01][10.30.2.40] Redemption join command issued; restart expected
+2026-04-25T23:45:04 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for machine to reboot and return in target
+2026-04-25T23:45:04 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 1/40)
+2026-04-25T23:45:46 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-25T23:45:46 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 2/40)
+2026-04-25T23:46:37 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-25T23:46:37 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 3/40)
+2026-04-25T23:47:28 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-25T23:47:28 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 4/40)
+2026-04-25T23:48:19 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-25T23:48:19 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 5/40)
+2026-04-25T23:49:10 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-25T23:49:10 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 6/40)
+2026-04-25T23:50:01 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-25T23:50:01 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 7/40)
+2026-04-25T23:50:52 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-25T23:50:52 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 8/40)
+2026-04-25T23:51:44 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-25T23:51:44 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 9/40)
+2026-04-25T23:52:35 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-25T23:52:35 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 10/40)
+2026-04-25T23:53:26 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-25T23:53:26 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 11/40)
+2026-04-25T23:54:17 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-25T23:54:17 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 12/40)
+2026-04-25T23:55:08 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-25T23:55:08 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 13/40)
+2026-04-25T23:55:59 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-25T23:55:59 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 14/40)
+2026-04-25T23:56:50 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-25T23:56:50 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 15/40)
+2026-04-25T23:57:41 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-25T23:57:41 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 16/40)
+2026-04-25T23:58:32 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-26T00:16:15 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 17/40)
+2026-04-26T00:17:06 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-26T00:17:06 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 18/40)
+2026-04-26T00:17:57 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-26T00:17:57 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 19/40)
+2026-04-26T00:18:48 [WARN] [LAB-MEMBER-01][10.30.2.40] Still waiting for target-domain return
+2026-04-26T00:18:48 [INFO] [LAB-MEMBER-01][10.30.2.40] Waiting for target-domain return (attempt 20/40)

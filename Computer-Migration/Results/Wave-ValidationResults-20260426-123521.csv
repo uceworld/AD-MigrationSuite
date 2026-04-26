@@ -1,0 +1,2 @@
+﻿"ComputerName","IPAddress","TargetMembershipOk","DnsCutoverOk","SecureChannelOk","FinalStatus","Notes"
+"LAB-MEMBER-01","10.30.2.40","True","True","True","Validated",""

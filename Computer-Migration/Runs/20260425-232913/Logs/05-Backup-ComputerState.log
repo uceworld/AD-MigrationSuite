@@ -1,0 +1,15 @@
+2026-04-25T23:29:24 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting backup
+2026-04-25T23:29:24 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup mode: Lightweight=True IncludeSmbMetadata=False IncludeRootAclSnapshot=False IncludeQueryUser=False IncludeNetShare=False
+2026-04-25T23:29:24 [INFO] [LAB-MEMBER-01][10.30.2.40] Opening remote session
+2026-04-25T23:29:24 [INFO] [LAB-MEMBER-01][10.30.2.40] Remote session opened
+2026-04-25T23:29:24 [INFO] [LAB-MEMBER-01][10.30.2.40] Ensuring remote worker root exists
+2026-04-25T23:29:24 [INFO] [LAB-MEMBER-01][10.30.2.40] Copying backup worker script to endpoint
+2026-04-25T23:29:26 [INFO] [LAB-MEMBER-01][10.30.2.40] Launching backup worker locally on endpoint
+2026-04-25T23:29:36 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=1/24 tail=2026-04-25T23:29:27 [INFO] Step=WorkerStarted | 2026-04-25T23:29:27 [INFO] LightweightMode=True IncludeSmbMetadata=False IncludeRootAclSnapshot=False IncludeQueryUser=False IncludeNetShare=False
+2026-04-25T23:29:56 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=3/24 tail=2026-04-25T23:29:27 [INFO] Step=WorkerStarted | 2026-04-25T23:29:27 [INFO] LightweightMode=True IncludeSmbMetadata=False IncludeRootAclSnapshot=False IncludeQueryUser=False IncludeNetShare=False
+2026-04-25T23:30:26 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=6/24 tail=2026-04-25T23:29:27 [INFO] Step=WorkerStarted | 2026-04-25T23:29:27 [INFO] LightweightMode=True IncludeSmbMetadata=False IncludeRootAclSnapshot=False IncludeQueryUser=False IncludeNetShare=False
+2026-04-25T23:30:57 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Completed attempt=9/24 tail=2026-04-25T23:30:48 [INFO] Step=CompressArchive | 2026-04-25T23:30:49 [INFO] Step=Completed | 2026-04-25T23:30:49 [SUCCESS] Backup worker completed successfully
+2026-04-25T23:30:58 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker completed successfully
+2026-04-25T23:30:58 [INFO] [LAB-MEMBER-01][10.30.2.40] Copying backup zip to jump box
+2026-04-25T23:30:58 [SUCCESS] [LAB-MEMBER-01][10.30.2.40] Backup zip copied to C:\AD-MigrationSuite\Computer-Migration\RollbackBackups\LAB-MEMBER-01-20260425-232913.zip
+2026-04-25T23:30:58 [INFO] [LAB-MEMBER-01][10.30.2.40] Closing remote session

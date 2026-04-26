@@ -1,0 +1,2 @@
+﻿"ComputerName","IPAddress","SourceDomain","TargetDomain","TargetOU","Wave","Batch","Enabled"
+"LAB-MEMBER-01","10.30.2.40","admdp.local","peopleinc.local","OU=ADMDP,OU=Computers,OU=Migrated,DC=peopleinc,DC=local","001","001","True"

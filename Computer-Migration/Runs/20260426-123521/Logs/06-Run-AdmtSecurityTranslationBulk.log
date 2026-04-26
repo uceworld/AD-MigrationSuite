@@ -1,0 +1,47 @@
+2026-04-26T12:35:46 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting session eviction
+2026-04-26T12:35:47 [SUCCESS] [LAB-MEMBER-01][10.30.2.40] No interactive sessions found
+2026-04-26T12:35:47 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting ADMT readiness precheck
+2026-04-26T12:35:55 [INFO] Preparing remote ADMT run folders
+2026-04-26T12:35:56 [INFO] Copying ADMT worker script to ADMT server via session
+2026-04-26T12:35:56 [INFO] Copying computer list to ADMT server via session
+2026-04-26T12:35:57 [INFO] Registering and starting scheduled task on ADMT server
+2026-04-26T12:35:59 [INFO] Waiting for ADMT worker summary from scheduled task on 10.30.2.30
+2026-04-26T12:37:03 [INFO] Waiting for ADMT worker summary... Elapsed=1m State=Running LastTaskResult=267009 SummaryExists=False
+2026-04-26T12:38:07 [INFO] Waiting for ADMT worker summary... Elapsed=2m State=Running LastTaskResult=2147946720 SummaryExists=False
+2026-04-26T12:39:11 [INFO] Waiting for ADMT worker summary... Elapsed=3m State=Running LastTaskResult=2147946720 SummaryExists=False
+2026-04-26T12:40:15 [INFO] Waiting for ADMT worker summary... Elapsed=4m State=Running LastTaskResult=2147946720 SummaryExists=False
+2026-04-26T12:41:19 [INFO] Waiting for ADMT worker summary... Elapsed=5m State=Running LastTaskResult=2147946720 SummaryExists=False
+2026-04-26T12:41:51 [SUCCESS] ADMT worker summary detected after 6m
+2026-04-26T12:41:55 [WARN] ADMT evidence classified as success with warnings
+2026-04-26T18:13:46 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting session eviction
+2026-04-26T18:13:48 [SUCCESS] [LAB-MEMBER-01][10.30.2.40] No interactive sessions found
+2026-04-26T18:13:48 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting ADMT readiness precheck
+2026-04-26T18:14:38 [ERROR] ADMT readiness precheck failed before worker launch
+2026-04-26T20:44:26 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting session eviction
+2026-04-26T20:44:29 [SUCCESS] [LAB-MEMBER-01][10.30.2.40] Logged off sessions: labadmin[2]
+2026-04-26T20:44:30 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting ADMT readiness precheck
+2026-04-26T20:44:38 [INFO] Preparing remote ADMT run folders
+2026-04-26T20:44:38 [INFO] Copying ADMT worker script to ADMT server via session
+2026-04-26T20:44:39 [INFO] Copying computer list to ADMT server via session
+2026-04-26T20:44:40 [INFO] Registering and starting scheduled task on ADMT server
+2026-04-26T20:44:42 [INFO] Waiting for ADMT worker summary from scheduled task on 10.30.2.30
+2026-04-26T20:45:46 [INFO] Waiting for ADMT worker summary... Elapsed=1m State=Running LastTaskResult=267009 SummaryExists=False
+2026-04-26T20:46:50 [INFO] Waiting for ADMT worker summary... Elapsed=2m State=Running LastTaskResult=2147946720 SummaryExists=False
+2026-04-26T20:47:54 [INFO] Waiting for ADMT worker summary... Elapsed=3m State=Running LastTaskResult=2147946720 SummaryExists=False
+2026-04-26T20:48:58 [INFO] Waiting for ADMT worker summary... Elapsed=4m State=Running LastTaskResult=2147946720 SummaryExists=False
+2026-04-26T20:50:02 [INFO] Waiting for ADMT worker summary... Elapsed=5m State=Running LastTaskResult=2147946720 SummaryExists=False
+2026-04-26T20:50:23 [SUCCESS] ADMT worker summary detected after 6m
+2026-04-26T20:50:27 [WARN] ADMT evidence classified as success with warnings
+2026-04-26T20:59:50 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting session eviction
+2026-04-26T20:59:53 [SUCCESS] [LAB-MEMBER-01][10.30.2.40] Logged off sessions: labadmin[4]
+2026-04-26T20:59:53 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting ADMT readiness precheck
+2026-04-26T20:59:59 [INFO] Preparing remote ADMT run folders
+2026-04-26T20:59:59 [INFO] Copying ADMT worker script to ADMT server via session
+2026-04-26T21:00:00 [INFO] Copying computer list to ADMT server via session
+2026-04-26T21:00:00 [INFO] Registering and starting scheduled task on ADMT server
+2026-04-26T21:00:02 [INFO] Waiting for ADMT worker summary from scheduled task on 10.30.2.30
+2026-04-26T21:01:06 [INFO] Waiting for ADMT worker summary... Elapsed=1m State=Running LastTaskResult=267009 SummaryExists=False
+2026-04-26T21:02:10 [INFO] Waiting for ADMT worker summary... Elapsed=2m State=Running LastTaskResult=2147946720 SummaryExists=False
+2026-04-26T21:03:14 [INFO] Waiting for ADMT worker summary... Elapsed=3m State=Running LastTaskResult=2147946720 SummaryExists=False
+2026-04-26T21:08:11 [SUCCESS] ADMT worker summary detected after 8m
+2026-04-26T21:08:15 [WARN] ADMT evidence classified as success with warnings

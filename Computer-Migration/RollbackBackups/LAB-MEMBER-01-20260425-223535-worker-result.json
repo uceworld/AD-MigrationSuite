@@ -1,0 +1,12 @@
+﻿{
+    "Success":  true,
+    "ComputerName":  "LAB-MEMBER-01",
+    "RunId":  "20260425-223535",
+    "WorkerRoot":  "C:\\Temp\\ADMT-ComputerBackup",
+    "RunRoot":  "C:\\Temp\\ADMT-ComputerBackup\\20260425-223535",
+    "ArtifactRoot":  "C:\\Temp\\ADMT-ComputerBackup\\20260425-223535\\Artifacts",
+    "LogPath":  "C:\\Temp\\ADMT-ComputerBackup\\20260425-223535\\backup-worker.log",
+    "ZipPath":  "C:\\Temp\\ADMT-ComputerBackup\\20260425-223535\\LAB-MEMBER-01-20260425-223535.zip",
+    "LastStep":  "CompressArchive",
+    "Error":  ""
+}

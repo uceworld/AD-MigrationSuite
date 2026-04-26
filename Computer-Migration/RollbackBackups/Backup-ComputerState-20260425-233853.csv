@@ -1,0 +1,2 @@
+﻿"ComputerName","IPAddress","FinalStatus","DurationSec","Notes"
+"LAB-MEMBER-01","10.30.2.40","BackedUp","94.75","Backup copied to C:\AD-MigrationSuite\Computer-Migration\RollbackBackups\LAB-MEMBER-01-20260425-233853.zip; Worker log copied to C:\AD-MigrationSuite\Computer-Migration\RollbackBackups\LAB-MEMBER-01-20260425-233853-worker.log; Worker result copied to C:\AD-MigrationSuite\Computer-Migration\RollbackBackups\LAB-MEMBER-01-20260425-233853-worker-result.json"

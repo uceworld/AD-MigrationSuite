@@ -1,11 +1,15 @@
 param(
-    [ValidateSet("Full","PlanOnly")]
+    [ValidateSet("Full","PlanOnly","Resume","RetryFailed")]
     [string]$RunMode = "Full",
+
     [string]$IdentityConfigPath = "C:\AD-MigrationSuite\Config\IdentityMigrationSuiteConfig.json",
     [string]$GroupWave = "",
     [string]$UserWave = "",
-    [string]$ComputerWave = ""
+    [string]$ComputerWave = "",
+    [switch]$StartFresh
 )
+
+$ErrorActionPreference = "Stop"
 
 $identityOrchestrator = "C:\AD-MigrationSuite\Orchestrators\99-Run-DirectoryIdentityMigrationOrchestrator.ps1"
 $computerOrchestrator = "C:\AD-MigrationSuite\Orchestrators\99-Run-ComputerMigrationOrchestrator.ps1"
@@ -35,6 +39,10 @@ if (-not [string]::IsNullOrWhiteSpace($UserWave)) {
     $identityArgs += $UserWave
 }
 
+if ($StartFresh.IsPresent) {
+    $identityArgs += "-StartFresh"
+}
+
 & powershell @identityArgs
 if ($LASTEXITCODE -ne 0) {
     throw "Groups + Users orchestration failed."
@@ -49,6 +57,10 @@ $computerArgs = @(
 if (-not [string]::IsNullOrWhiteSpace($ComputerWave)) {
     $computerArgs += "-Wave"
     $computerArgs += $ComputerWave
+}
+
+if ($StartFresh.IsPresent) {
+    $computerArgs += "-StartFresh"
 }
 
 & powershell @computerArgs

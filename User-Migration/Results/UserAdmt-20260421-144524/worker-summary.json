@@ -1,0 +1,12 @@
+﻿{
+    "RunId":  "20260421-144524",
+    "FinalStatus":  "AdmtFailed",
+    "FailedObjectCount":  0,
+    "MissingObjectCount":  2,
+    "RemediationFailedCount":  2,
+    "OutcomeFile":  "C:\\AD-MigrationSuite\\User-Migration\\Results\\UserAdmt-20260421-144524\\user-batch-outcomes.csv",
+    "RemediationFile":  "C:\\AD-MigrationSuite\\User-Migration\\Results\\UserAdmt-20260421-144524\\user-password-remediation.csv",
+    "StdOutFile":  "C:\\AD-MigrationSuite\\User-Migration\\Results\\UserAdmt-20260421-144524\\user-admt-stdout.log",
+    "StdErrFile":  "C:\\AD-MigrationSuite\\User-Migration\\Results\\UserAdmt-20260421-144524\\user-admt-stderr.log",
+    "EventFile":  "C:\\AD-MigrationSuite\\User-Migration\\Results\\UserAdmt-20260421-144524\\user-admt-events.csv"
+}

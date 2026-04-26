@@ -1,0 +1,10 @@
+﻿{
+    "RunId":  "20260421-110922",
+    "FinalStatus":  "AdmtFailed",
+    "FailedObjectCount":  0,
+    "MissingObjectCount":  25,
+    "OutcomeFile":  "C:\\ADMT-Automation-Test\\GroupMigration\\Runs\\20260421-110922\\group-batch-outcomes.csv",
+    "StdOutFile":  "C:\\ADMT-Automation-Test\\GroupMigration\\Runs\\20260421-110922\\group-admt-stdout.log",
+    "StdErrFile":  "C:\\ADMT-Automation-Test\\GroupMigration\\Runs\\20260421-110922\\group-admt-stderr.log",
+    "EventFile":  "C:\\ADMT-Automation-Test\\GroupMigration\\Runs\\20260421-110922\\group-admt-events.csv"
+}

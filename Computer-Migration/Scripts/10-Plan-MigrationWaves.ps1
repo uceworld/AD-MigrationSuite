@@ -71,9 +71,16 @@ function Get-WaveNumberFromId {
 
 function Get-NextUnusedWaveNumber {
     param(
-        [Parameter(Mandatory)][System.Collections.Generic.HashSet[int]]$UsedNumbers,
+        [AllowNull()]
+        [AllowEmptyCollection()]
+        [System.Collections.Generic.HashSet[int]]$UsedNumbers,
+
         [Parameter(Mandatory)][int]$StartNumber
     )
+
+    if ($null -eq $UsedNumbers) {
+        $UsedNumbers = New-Object 'System.Collections.Generic.HashSet[int]'
+    }
 
     $candidate = $StartNumber
     while ($UsedNumbers.Contains($candidate)) {
@@ -81,6 +88,21 @@ function Get-NextUnusedWaveNumber {
     }
 
     return $candidate
+}
+
+function Set-RowProperty {
+    param(
+        [Parameter(Mandatory)][psobject]$Row,
+        [Parameter(Mandatory)][string]$PropertyName,
+        $Value
+    )
+
+    if ($Row.PSObject.Properties.Name -contains $PropertyName) {
+        $Row.$PropertyName = $Value
+    }
+    else {
+        $Row | Add-Member -NotePropertyName $PropertyName -NotePropertyValue $Value
+    }
 }
 
 function Set-RowAssignment {
@@ -91,9 +113,9 @@ function Set-RowAssignment {
         [Parameter(Mandatory)][string]$AssignmentSource
     )
 
-    $Row.Wave = $WaveId
-    $Row.Batch = $BatchId
-    $Row.AssignmentSource = $AssignmentSource
+    Set-RowProperty -Row $Row -PropertyName "Wave" -Value $WaveId
+    Set-RowProperty -Row $Row -PropertyName "Batch" -Value $BatchId
+    Set-RowProperty -Row $Row -PropertyName "AssignmentSource" -Value $AssignmentSource
 }
 
 # Clear old wave artifacts so planning output reflects current grouping only
@@ -113,13 +135,13 @@ if ($scopedRows.Count -eq 0) {
 if (-not $autoAssignWaves) {
     foreach ($row in $scopedRows) {
         if (-not (Test-MeaningfulValue -Value $row.Wave)) {
-            $row.Wave = [string](Get-ConfigDefault -Config $config -Name "DefaultWave" -Fallback "001")
+            Set-RowProperty -Row $row -PropertyName "Wave" -Value ([string](Get-ConfigDefault -Config $config -Name "DefaultWave" -Fallback "001"))
         }
         if (-not (Test-MeaningfulValue -Value $row.Batch)) {
-            $row.Batch = [string](Get-ConfigDefault -Config $config -Name "DefaultBatch" -Fallback "001")
+            Set-RowProperty -Row $row -PropertyName "Batch" -Value ([string](Get-ConfigDefault -Config $config -Name "DefaultBatch" -Fallback "001"))
         }
         if (-not (Test-MeaningfulValue -Value $row.AssignmentSource)) {
-            $row.AssignmentSource = "DefaultFallback"
+            Set-RowProperty -Row $row -PropertyName "AssignmentSource" -Value "DefaultFallback"
         }
     }
 }
@@ -165,9 +187,9 @@ else {
         else {
             foreach ($row in $nonExplicitBatchRows) {
                 if (-not (Test-MeaningfulValue -Value $row.Batch)) {
-                    $row.Batch = Format-SequenceNumber -Number $batchStartNumber -Padding $batchPadding
+                    Set-RowProperty -Row $row -PropertyName "Batch" -Value (Format-SequenceNumber -Number $batchStartNumber -Padding $batchPadding)
                 }
-                $row.AssignmentSource = "ExplicitOverride"
+                Set-RowProperty -Row $row -PropertyName "AssignmentSource" -Value "ExplicitOverride"
             }
         }
     }
@@ -192,7 +214,7 @@ else {
         if ($null -ne $waveNumber) {
             [void]$usedWaveNumbers.Add($waveNumber)
         }
-        $row.AssignmentSource = "PreservedAuto"
+        Set-RowProperty -Row $row -PropertyName "AssignmentSource" -Value "PreservedAuto"
     }
 
     $sortedUnassignedAutoRows = @(Get-SortedInventoryRows -Rows $unassignedAutoRows -SortBy $sortBy)
@@ -281,3 +303,6 @@ foreach ($waveGroup in $waves) {
 }
 
 $waves | Select-Object Name, Count | Format-Table -AutoSize
+
+
+

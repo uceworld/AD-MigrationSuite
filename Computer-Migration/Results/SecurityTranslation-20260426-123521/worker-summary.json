@@ -1,0 +1,41 @@
+﻿{
+    "RunId":  "20260426-123521",
+    "ComputerNames":  "LAB-MEMBER-01",
+    "SourceDomainFqdn":  "admdp.local",
+    "TargetDomainFqdn":  "peopleinc.local",
+    "TargetDomainController":  "LAB-TARGET-DC1.peopleinc.local",
+    "ReplaceArguments":  "security /sd:\"admdp.local\" /td:\"peopleinc.local\" /tdc:\"LAB-TARGET-DC1.peopleinc.local\" /tot:REPLACE /tff:YES /tlg:YES /trg:YES /tss:YES /tup:YES /tur:NO /tps:NO /n \"LAB-MEMBER-01\"",
+    "ReplaceExitCode":  0,
+    "ReplaceStartedUtc":  "2026-04-26T21:00:02.7586246Z",
+    "ReplaceFinishedUtc":  "2026-04-26T21:04:01.0504814Z",
+    "ReplaceStdOutPath":  "C:\\ADMT-Automation-Test\\SecurityTranslation\\Runs\\20260426-123521\\admt-security-replace-stdout.txt",
+    "ReplaceStdErrPath":  "C:\\ADMT-Automation-Test\\SecurityTranslation\\Runs\\20260426-123521\\admt-security-replace-stderr.txt",
+    "UserRightsArguments":  "security /sd:\"admdp.local\" /td:\"peopleinc.local\" /tdc:\"LAB-TARGET-DC1.peopleinc.local\" /tot:ADD /tff:NO /tlg:NO /trg:NO /tss:NO /tup:NO /tur:YES /tps:NO /n \"LAB-MEMBER-01\"",
+    "UserRightsExitCode":  0,
+    "UserRightsStartedUtc":  "2026-04-26T21:05:06.1706914Z",
+    "UserRightsFinishedUtc":  "2026-04-26T21:05:34.5632192Z",
+    "UserRightsStdOutPath":  "C:\\ADMT-Automation-Test\\SecurityTranslation\\Runs\\20260426-123521\\admt-security-userrights-append-stdout.txt",
+    "UserRightsStdErrPath":  "C:\\ADMT-Automation-Test\\SecurityTranslation\\Runs\\20260426-123521\\admt-security-userrights-append-stderr.txt",
+    "RelevantLogs":  [
+                         {
+                             "FullName":  "C:\\Windows\\ADMT\\Logs\\Migration000088.log",
+                             "Name":  "Migration000088.log",
+                             "Length":  14542,
+                             "LastWriteTime":  "\/Date(1777237440672)\/"
+                         },
+                         {
+                             "FullName":  "C:\\Windows\\ADMT\\Logs\\Migration000089.log",
+                             "Name":  "Migration000089.log",
+                             "Length":  4202,
+                             "LastWriteTime":  "\/Date(1777237533594)\/"
+                         },
+                         {
+                             "FullName":  "C:\\Windows\\ADMT\\Logs\\Migration.log",
+                             "Name":  "Migration.log",
+                             "Length":  4202,
+                             "LastWriteTime":  "\/Date(1777237533594)\/"
+                         }
+                     ],
+    "WorkerLogPath":  "C:\\ADMT-Automation-Test\\SecurityTranslation\\Runs\\20260426-123521\\worker-log.txt"
+}
+

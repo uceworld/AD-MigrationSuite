@@ -1,0 +1,16 @@
+2026-04-25T21:30:24 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting backup
+2026-04-25T21:30:24 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup mode: Lightweight=True IncludeSmbMetadata=False IncludeRootAclSnapshot=False
+2026-04-25T21:30:24 [INFO] [LAB-MEMBER-01][10.30.2.40] Opening remote session
+2026-04-25T21:30:24 [INFO] [LAB-MEMBER-01][10.30.2.40] Remote session opened
+2026-04-25T21:30:24 [INFO] [LAB-MEMBER-01][10.30.2.40] Ensuring remote worker root exists
+2026-04-25T21:30:24 [INFO] [LAB-MEMBER-01][10.30.2.40] Copying backup worker script to endpoint
+2026-04-25T21:30:25 [INFO] [LAB-MEMBER-01][10.30.2.40] Launching backup worker locally on endpoint
+2026-04-25T21:30:36 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=1/24 tail=2026-04-25T21:30:26 [INFO] Step=WorkerStarted | 2026-04-25T21:30:26 [INFO] LightweightMode=True IncludeSmbMetadata=False IncludeRootAclSnapshot=False
+2026-04-25T21:30:56 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=3/24 tail=2026-04-25T21:30:26 [INFO] Step=WorkerStarted | 2026-04-25T21:30:26 [INFO] LightweightMode=True IncludeSmbMetadata=False IncludeRootAclSnapshot=False
+2026-04-25T21:31:26 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=6/24 tail=2026-04-25T21:30:26 [INFO] Step=WorkerStarted | 2026-04-25T21:30:26 [INFO] LightweightMode=True IncludeSmbMetadata=False IncludeRootAclSnapshot=False
+2026-04-25T21:31:56 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=9/24 tail=2026-04-25T21:31:47 [INFO] SMB share metadata collection skipped by policy | 2026-04-25T21:31:47 [INFO] Step=ExportLocalGroups | 2026-04-25T21:31:47 [INFO] Step=ExportSessionAndNetwork
+2026-04-25T21:32:26 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=12/24 tail=2026-04-25T21:31:47 [INFO] SMB share metadata collection skipped by policy | 2026-04-25T21:31:47 [INFO] Step=ExportLocalGroups | 2026-04-25T21:31:47 [INFO] Step=ExportSessionAndNetwork
+2026-04-25T21:32:57 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=15/24 tail=2026-04-25T21:31:47 [INFO] SMB share metadata collection skipped by policy | 2026-04-25T21:31:47 [INFO] Step=ExportLocalGroups | 2026-04-25T21:31:47 [INFO] Step=ExportSessionAndNetwork
+2026-04-25T21:33:27 [INFO] [LAB-MEMBER-01][10.30.2.40] Backup worker status=Running attempt=18/24 tail=2026-04-25T21:31:47 [INFO] SMB share metadata collection skipped by policy | 2026-04-25T21:31:47 [INFO] Step=ExportLocalGroups | 2026-04-25T21:31:47 [INFO] Step=ExportSessionAndNetwork
+2026-04-25T21:33:27 [ERROR] [LAB-MEMBER-01][10.30.2.40] Backup failed: Backup worker appears stalled for 99 seconds. LastTail=2026-04-25T21:31:47 [INFO] SMB share metadata collection skipped by policy | 2026-04-25T21:31:47 [INFO] Step=ExportLocalGroups | 2026-04-25T21:31:47 [INFO] Step=ExportSessionAndNetwork
+2026-04-25T21:33:27 [INFO] [LAB-MEMBER-01][10.30.2.40] Closing remote session

@@ -1,0 +1,4 @@
+2026-04-25T23:30:59 [INFO] [LAB-MEMBER-01][10.30.2.40] Starting migration
+2026-04-25T23:32:21 [INFO] [LAB-MEMBER-01][10.30.2.40] Probing current membership state
+2026-04-25T23:33:03 [INFO] [LAB-MEMBER-01][10.30.2.40] Membership probe: PartOfDomain=False Domain=ADMDP Classification=BrokenOrOrphaned
+2026-04-25T23:33:03 [ERROR] [LAB-MEMBER-01][10.30.2.40] Broken/orphaned state detected. Redemption is required and auto-recovery is disabled.

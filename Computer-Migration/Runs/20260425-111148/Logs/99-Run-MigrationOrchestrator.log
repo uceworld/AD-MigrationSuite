@@ -1,0 +1,7 @@
+2026-04-25T11:11:48 [INFO] Orchestrator starting. RunId=20260425-111148 RunMode=Full
+2026-04-25T11:11:48 [INFO] Running inventory merge
+2026-04-25T11:11:48 [INFO] Running remote OU resolution via 10.30.2.20 in mode ResolveOnly
+2026-04-25T11:11:50 [INFO] Planning waves
+2026-04-25T11:11:51 [INFO] Starting wave 001
+2026-04-25T11:17:01 [WARN] Wave 001 has no ReadyForAdmt rows from migration stage. Running recovery validation.
+2026-04-25T11:18:24 [ERROR] Wave 001 produced zero ReadyForAdmt computers even after recovery validation.

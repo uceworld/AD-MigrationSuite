@@ -1,0 +1,2 @@
+2026-04-21T11:03:32 [INFO] Starting group orchestrator RunId=20260421-110332 RunMode=Full StartFresh=True
+2026-04-21T11:03:45 [ERROR] Stage script failed: C:\AD-MigrationSuite\Group-Migration\Scripts\08-Merge-GroupMigrationInventory.ps1

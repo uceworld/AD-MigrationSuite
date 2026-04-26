@@ -1,0 +1,2 @@
+﻿"ComputerName","IPAddress","MembershipClassification","RedemptionUsed","MoveIssued","CameBackInTarget","DnsCutoverOk","SecureChannelOk","FinalStatus","Notes"
+"LAB-MEMBER-01","10.30.2.40","BrokenOrOrphaned","True","False","False","False","False","MoveCommandFailed","Computer 'LAB-MEMBER-01' failed to join domain 'peopleinc.local' from its current workgroup 'ADMDP' with following error message: The system cannot find the file specified."

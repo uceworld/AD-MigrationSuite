@@ -66,7 +66,15 @@ foreach ($row in $manifest) {
     }
 
     try {
-        $tnc = Test-NetConnection -ComputerName $config.TargetDomainControllerFqdn -Port 5985 -WarningAction SilentlyContinue
+        $previousProgressPreference = $ProgressPreference
+        try {
+            $ProgressPreference = 'SilentlyContinue'
+            $tnc = Test-NetConnection -ComputerName $config.TargetDomainControllerFqdn -Port 5985 -WarningAction SilentlyContinue
+        }
+        finally {
+            $ProgressPreference = $previousProgressPreference
+        }
+
         $targetDcPort5985Ok = [bool]$tnc.TcpTestSucceeded
         if (-not $targetDcPort5985Ok) {
             $notes += "Target DC port 5985 failed"

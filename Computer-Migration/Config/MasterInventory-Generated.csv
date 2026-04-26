@@ -1,0 +1,2 @@
+﻿"ComputerName","DnsHostName","DistinguishedName","SourceOU","SourceDomain","IPAddress","OperatingSystem","Enabled","IsDomainController","LastLogonDate","Description","Site","DiscoveredUtc","DiscoverySource"
+"LAB-MEMBER-01","LAB-MEMBER-01.admdp.local","CN=LAB-MEMBER-01,OU=Computers,OU=MigSeed,DC=admdp,DC=local","OU=Computers,OU=MigSeed,DC=admdp,DC=local","admdp.local","10.30.2.40","Windows Server 2022 Datacenter Azure Edition","True","False","2026-04-23T07:43:09",,"","2026-04-25T00:47:28.0380815Z","LAB-LEGACY-A-DC.admdp.local"

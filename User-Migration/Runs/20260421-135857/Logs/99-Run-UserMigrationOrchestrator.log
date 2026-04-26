@@ -1,0 +1,4 @@
+2026-04-21T13:58:57 [INFO] Starting user orchestrator RunId=20260421-135857 RunMode=Full StartFresh=True
+2026-04-21T14:03:14 [SUCCESS] User wave 001 completed
+2026-04-21T14:06:25 [SUCCESS] User wave 002 completed
+2026-04-21T14:10:20 [ERROR] User wave 003 validation failed.

@@ -1,0 +1,2 @@
+﻿"ComputerName","IPAddress","PingOk","WinRmOk","TargetDcResolveOk","TargetDcPort5985Ok","FinalStatus","Notes"
+"LAB-MEMBER-01","10.30.2.40","True","True","True","True","PrecheckPassed",""

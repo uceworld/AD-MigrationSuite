@@ -1,0 +1,2 @@
+﻿"ComputerName","IPAddress","FinalStatus","DurationSec","Notes"
+"LAB-MEMBER-01","10.30.2.40","BackupFailed","253.88","Backup worker appears stalled for 127 seconds. LastTail=2026-04-25T19:04:05 [WARN] SMB share metadata export skipped/failed: The RPC server is too busy to complete this operation.  | 2026-04-25T19:04:05 [INFO] Step=ExportLocalGroups | 2026-04-25T19:04:05 [INFO] Step=ExportSessionNetworkAcl"

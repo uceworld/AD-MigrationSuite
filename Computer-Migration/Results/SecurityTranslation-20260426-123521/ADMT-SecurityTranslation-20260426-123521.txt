@@ -1,0 +1,11 @@
+﻿RunId: 20260426-123521
+ADMT Server: 10.30.2.30
+TargetDC: LAB-TARGET-DC1.peopleinc.local
+ReplaceExitCode: 0
+UserRightsExitCode: 0
+FinalStatus: AdmtTranslatedWithWarnings
+RemoteRunRoot: C:\ADMT-Automation-Test\SecurityTranslation\Runs\20260426-123521
+RetrievedArtifactsFile: C:\AD-MigrationSuite\Computer-Migration\Results\SecurityTranslation-20260426-123521\Retrieved-Admt-Artifacts-20260426-123521.csv
+OutcomeFile: C:\AD-MigrationSuite\Computer-Migration\Results\SecurityTranslation-20260426-123521\ADMT-Outcomes-20260426-123521.csv
+PerComputerResults:
+  LAB-MEMBER-01: AdmtTranslatedWithWarnings :: Detected warning/error text: completed with warnings or errors; Detected warning/error text: ERR2:; Detected warning/error text: Warning; Detected warning/error text: Completed with Errors

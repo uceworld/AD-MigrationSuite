@@ -1,0 +1,2 @@
+﻿"ComputerName","IPAddress","FinalStatus","Notes"
+"LAB-MEMBER-01","10.30.2.40","AdmtFailed","ADMT readiness precheck failed. See C:\AD-MigrationSuite\Computer-Migration\Results\SecurityTranslation-20260426-100249\ADMT-Readiness-20260426-100249.csv :: Port 445 from ADMT server to 10.30.2.40 failed; ADMIN$ share check failed: The network path was not found"

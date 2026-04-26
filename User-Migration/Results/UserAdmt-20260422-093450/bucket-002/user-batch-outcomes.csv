@@ -1,0 +1,3 @@
+﻿"SamAccountName","BatchFile","LandingOUCanonical","ExitCode","FinalStatus","Notes"
+"aadeyemi8371","users-batch-002-isolated.txt","Migrated/Users/Source-Isolated-Users","0","AdmtTranslated","Verified on target DC LAB-TARGET-DC1.peopleinc.local"
+"aadeyemi8379","users-batch-002-isolated.txt","Migrated/Users/Source-Isolated-Users","0","AdmtTranslated","Verified on target DC LAB-TARGET-DC1.peopleinc.local"

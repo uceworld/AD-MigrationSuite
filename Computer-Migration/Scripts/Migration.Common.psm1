@@ -87,11 +87,22 @@ function Format-SequenceNumber {
 function Get-SortedInventoryRows {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][array]$Rows,
+        [AllowNull()]
+        [AllowEmptyCollection()]
+        [array]$Rows,
+
         [Parameter(Mandatory)][string[]]$SortBy
     )
 
+    if ($null -eq $Rows -or $Rows.Count -eq 0) {
+        return @()
+    }
+
     $decorated = foreach ($row in $Rows) {
+        if ($null -eq $row) {
+            continue
+        }
+
         $sortParts = @()
 
         foreach ($propertyName in $SortBy) {
@@ -106,7 +117,11 @@ function Get-SortedInventoryRows {
         }
     }
 
-    @($decorated | Sort-Object SortKey | ForEach-Object { $_.Row })
+    if ($null -eq $decorated -or @($decorated).Count -eq 0) {
+        return @()
+    }
+
+    return @($decorated | Sort-Object SortKey | ForEach-Object { $_.Row })
 }
 
 function Initialize-MigrationAutomationBootstrap {
@@ -322,17 +337,30 @@ function Get-WaveManifestPaths {
 function Get-InventoryRowMap {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][array]$Rows,
+        [AllowNull()]
+        [AllowEmptyCollection()]
+        [array]$Rows,
+
         [string]$KeyProperty = "ComputerName"
     )
 
     $map = @{}
+
+    if ($null -eq $Rows -or $Rows.Count -eq 0) {
+        return $map
+    }
+
     foreach ($row in $Rows) {
+        if ($null -eq $row) {
+            continue
+        }
+
         $key = $row.$KeyProperty
         if (-not [string]::IsNullOrWhiteSpace($key)) {
             $map[$key.Trim().ToUpperInvariant()] = $row
         }
     }
+
     return $map
 }
 

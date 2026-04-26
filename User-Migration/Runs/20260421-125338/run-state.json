@@ -1,0 +1,47 @@
+﻿{
+    "RunId":  "20260421-125338",
+    "RunMode":  "Full",
+    "Status":  "Failed",
+    "StartedUtc":  "2026-04-21T12:53:38.9701026Z",
+    "UpdatedUtc":  "2026-04-21T13:14:01.4683968Z",
+    "GlobalStages":  {
+                         "Bootstrap":  "Pending",
+                         "Discovery":  "Completed",
+                         "Merge":  "Completed",
+                         "Planning":  "Completed"
+                     },
+    "Waves":  {
+                  "001":  {
+                              "WaveId":  "001",
+                              "Status":  "Completed",
+                              "StartedUtc":  "2026-04-21T12:54:23.1424549Z",
+                              "CompletedUtc":  "2026-04-21T12:57:27.8633066Z",
+                              "Stages":  {
+                                             "Precheck":  "Completed",
+                                             "Admt":  "Completed",
+                                             "Validation":  "Completed",
+                                             "FinalOuRelocation":  "Skipped"
+                                         },
+                              "ArtifactPaths":  {
+
+                                                },
+                              "LastError":  ""
+                          },
+                  "002":  {
+                              "WaveId":  "002",
+                              "Status":  "Failed",
+                              "StartedUtc":  "2026-04-21T12:57:27.9101716Z",
+                              "CompletedUtc":  "",
+                              "Stages":  {
+                                             "Precheck":  "Completed",
+                                             "Admt":  "Completed",
+                                             "Validation":  "Failed",
+                                             "FinalOuRelocation":  "Pending"
+                                         },
+                              "ArtifactPaths":  {
+
+                                                },
+                              "LastError":  "User wave 002 validation failed."
+                          }
+              }
+}

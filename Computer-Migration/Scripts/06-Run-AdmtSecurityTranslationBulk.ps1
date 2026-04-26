@@ -27,21 +27,29 @@ $admtHeartbeatSeconds = [int](Get-ConfigDefault -Config $config -Name "AdmtHeart
 function Write-AdmtStageLog {
     param(
         [string]$Message,
-        [ValidateSet("INFO","WARN","ERROR","SUCCESS")] [string]$Level = "INFO"
+        [ValidateSet("INFO","WARN","ERROR","SUCCESS")]
+        [string]$Level = "INFO"
     )
+
     Write-MigrationLog -LogPath $logPath -Message $Message -Level $Level
 }
 
 function Get-PlainContentFromRemotePath {
     param(
-        [Parameter(Mandatory)][string]$RemotePath
+        [Parameter(Mandatory)]
+        [System.Management.Automation.Runspaces.PSSession]$Session,
+
+        [Parameter(Mandatory)]
+        [string]$RemotePath
     )
 
-    Invoke-Command -ComputerName $config.AdmtServerIp -Credential $admtServerAuth -ArgumentList $RemotePath -ScriptBlock {
+    Invoke-Command -Session $Session -ArgumentList $RemotePath -ScriptBlock {
         param($Path)
+
         if (-not (Test-Path $Path)) {
             throw "Remote artifact not found: $Path"
         }
+
         Get-Content -Path $Path -Raw
     } -ErrorAction Stop
 }
@@ -99,10 +107,14 @@ function Get-PerComputerRelevantText {
     $lines = @()
 
     foreach ($text in $safeParts) {
-        if ([string]::IsNullOrWhiteSpace($text)) { continue }
+        if ([string]::IsNullOrWhiteSpace($text)) {
+            continue
+        }
 
         foreach ($line in ($text -split "`r?`n")) {
-            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            if ([string]::IsNullOrWhiteSpace($line)) {
+                continue
+            }
 
             if ($line -match [regex]::Escape($fqdn) -or $line -match "(?i)\b$([regex]::Escape($ComputerName))\b") {
                 $lines += $line.Trim()
@@ -384,7 +396,9 @@ if (-not $SkipSessionLogoff) {
 
                 foreach ($line in $lines) {
                     $normalized = ($line -replace '^\s*>', '').Trim()
-                    if (-not $normalized) { continue }
+                    if (-not $normalized) {
+                        continue
+                    }
 
                     $match = [regex]::Match(
                         $normalized,
@@ -392,11 +406,15 @@ if (-not $SkipSessionLogoff) {
                         [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
                     )
 
-                    if (-not $match.Success) { continue }
+                    if (-not $match.Success) {
+                        continue
+                    }
 
                     $userName = $match.Groups['User'].Value.Trim()
                     $sessionId = [int]$match.Groups['Id'].Value
-                    if (-not $userName) { continue }
+                    if (-not $userName) {
+                        continue
+                    }
 
                     $sessions += [pscustomobject]@{
                         UserName = $userName
@@ -418,7 +436,10 @@ if (-not $SkipSessionLogoff) {
                 $killed = @()
 
                 foreach ($session in $sessions) {
-                    if ($AllowedInteractiveUsers -contains $session.UserName) { continue }
+                    if ($AllowedInteractiveUsers -contains $session.UserName) {
+                        continue
+                    }
+
                     & logoff.exe $session.SessionId
                     $killed += "$($session.UserName)[$($session.SessionId)]"
                 }
@@ -560,258 +581,328 @@ $remoteComputerListPath = Join-Path $remoteRunRoot "computers.txt"
 $remoteWorkerScriptPath = Join-Path $config.AdmtServerScriptRoot $config.AdmtWorkerScriptRemoteName
 $remoteSummaryPath = Join-Path $remoteRunRoot "worker-summary.json"
 
-Write-AdmtStageLog -Message "Preparing remote ADMT run folders"
-Invoke-Command -ComputerName $config.AdmtServerIp -Credential $admtServerAuth -ArgumentList @($config.AdmtServerScriptRoot, $remoteRunRoot) -ScriptBlock {
-    param($scriptRoot, $runRoot)
-    New-Item -Path $scriptRoot -ItemType Directory -Force | Out-Null
-    New-Item -Path $runRoot -ItemType Directory -Force | Out-Null
-} -ErrorAction Stop
+$session = $null
 
-Write-AdmtStageLog -Message "Copying ADMT worker script to ADMT server"
-Copy-Item -Path $config.AdmtWorkerScriptLocalPath -Destination "\\$($config.AdmtServerIp)\C$\ADMT-Automation-Test\SecurityTranslation\Scripts\$($config.AdmtWorkerScriptRemoteName)" -Force
+try {
+    $session = New-TrustedRemoteSession -ComputerName $config.AdmtServerIp -Credential $admtServerAuth -LogPath $logPath
 
-$localComputerListPath = Join-Path $localRunRoot "computers.txt"
-$ComputerNames | Set-Content -Path $localComputerListPath -Encoding ASCII
-Copy-Item -Path $localComputerListPath -Destination "\\$($config.AdmtServerIp)\C$\ADMT-Automation-Test\SecurityTranslation\Runs\$($run.RunId)\computers.txt" -Force
+    Write-AdmtStageLog -Message "Preparing remote ADMT run folders"
+    Invoke-Command -Session $session -ArgumentList @(
+        $config.AdmtServerScriptRoot,
+        $remoteRunRoot
+    ) -ScriptBlock {
+        param($ScriptRoot, $RunRoot)
 
-$remoteLauncherPath = Join-Path $remoteRunRoot "launch-worker.cmd"
+        New-Item -Path $ScriptRoot -ItemType Directory -Force | Out-Null
+        New-Item -Path $RunRoot -ItemType Directory -Force | Out-Null
+    } -ErrorAction Stop
 
-Invoke-Command -ComputerName $config.AdmtServerIp -Credential $admtServerAuth -ArgumentList @(
-    $remoteLauncherPath,
-    $remoteWorkerScriptPath,
-    $run.RunId,
-    $remoteComputerListPath,
-    $config.SourceDomainFqdn,
-    $config.TargetDomainFqdn,
-    $config.TargetDomainControllerFqdn,
-    $config.AdmtServerRunRoot
-) -ScriptBlock {
-    param($remoteLauncherPath, $remoteWorkerScriptPath, $runId, $remoteComputerListPath, $sourceDomainFqdn, $targetDomainFqdn, $targetDomainControllerFqdn, $admtServerRunRoot)
+    Invoke-Command -Session $session -ArgumentList @(
+        $remoteSummaryPath,
+        (Join-Path $remoteRunRoot "admt-security-replace-stdout.txt"),
+        (Join-Path $remoteRunRoot "admt-security-replace-stderr.txt"),
+        (Join-Path $remoteRunRoot "admt-security-userrights-append-stdout.txt"),
+        (Join-Path $remoteRunRoot "admt-security-userrights-append-stderr.txt"),
+        (Join-Path $remoteRunRoot "worker-log.txt"),
+        $remoteComputerListPath
+    ) -ScriptBlock {
+        param(
+            $SummaryPath,
+            $ReplaceStdOutPath,
+            $ReplaceStdErrPath,
+            $UserRightsStdOutPath,
+            $UserRightsStdErrPath,
+            $WorkerLogPath,
+            $ComputerListPath
+        )
 
-    $launcherContent = @"
-@echo off
-powershell.exe -ExecutionPolicy Bypass -File "$remoteWorkerScriptPath" -RunId "$runId" -ComputerListPath "$remoteComputerListPath" -SourceDomainFqdn "$sourceDomainFqdn" -TargetDomainFqdn "$targetDomainFqdn" -TargetDomainControllerFqdn "$targetDomainControllerFqdn" -RunRootBase "$admtServerRunRoot"
-exit /b %errorlevel%
-"@
-    Set-Content -Path $remoteLauncherPath -Value $launcherContent -Encoding ASCII
-} -ErrorAction Stop
-
-$admtRunAsUser = $admtServerAuth.UserName
-if ([string]::IsNullOrWhiteSpace($admtRunAsUser)) {
-    $netCred = $admtServerAuth.GetNetworkCredential()
-    if (-not [string]::IsNullOrWhiteSpace($netCred.Domain) -and -not [string]::IsNullOrWhiteSpace($netCred.UserName)) {
-        $admtRunAsUser = "$($netCred.Domain)\$($netCred.UserName)"
-    }
-}
-if ([string]::IsNullOrWhiteSpace($admtRunAsUser)) {
-    $admtRunAsUser = "labadmin@peopleinc.local"
-}
-
-Write-AdmtStageLog -Message "Registering and starting scheduled task on ADMT server"
-Invoke-Command -ComputerName $config.AdmtServerIp -Credential $admtServerAuth -ArgumentList @(
-    $config.ScheduledTaskName,
-    $remoteLauncherPath,
-    $admtRunAsUser,
-    $admtServerAuth
-) -ScriptBlock {
-    param($scheduledTaskName, $remoteLauncherPath, $runAsUser, [pscredential]$runAsCredential)
-
-    $runAsPassword = $runAsCredential.GetNetworkCredential().Password
-    if ([string]::IsNullOrWhiteSpace($runAsPassword)) {
-        throw "ADMT run-as password resolved to empty"
-    }
-
-    try {
-        Unregister-ScheduledTask -TaskName $scheduledTaskName -Confirm:$false -ErrorAction SilentlyContinue
-    }
-    catch {
-    }
-
-    $action = New-ScheduledTaskAction -Execute $remoteLauncherPath
-    $trigger = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(2))
-    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 2)
-
-    Register-ScheduledTask -TaskName $scheduledTaskName -Action $action -Trigger $trigger -User $runAsUser -Password $runAsPassword -RunLevel Highest -Settings $settings -Force | Out-Null
-    Start-ScheduledTask -TaskName $scheduledTaskName
-} -ErrorAction Stop
-
-Write-AdmtStageLog -Message "Waiting for ADMT worker summary from scheduled task on $($config.AdmtServerIp)"
-
-$deadline = (Get-Date).AddMinutes([int]$config.Defaults.TaskTimeoutMinutes)
-$workerCompleted = $false
-$waitStarted = Get-Date
-$lastHeartbeat = Get-Date
-
-while ((Get-Date) -lt $deadline) {
-    Start-Sleep -Seconds 10
-
-    $taskState = Invoke-Command -ComputerName $config.AdmtServerIp -Credential $admtServerAuth -ArgumentList @($config.ScheduledTaskName, $remoteSummaryPath) -ScriptBlock {
-        param($scheduledTaskName, $remoteSummaryPath)
-        $task = Get-ScheduledTask -TaskName $scheduledTaskName -ErrorAction Stop
-        $taskInfo = Get-ScheduledTaskInfo -TaskName $scheduledTaskName -ErrorAction Stop
-
-        [pscustomobject]@{
-            State = $task.State.ToString()
-            LastTaskResult = $taskInfo.LastTaskResult
-            LastRunTime = $taskInfo.LastRunTime
-            SummaryExists = (Test-Path $remoteSummaryPath)
+        @($SummaryPath, $ReplaceStdOutPath, $ReplaceStdErrPath, $UserRightsStdOutPath, $UserRightsStdErrPath, $WorkerLogPath, $ComputerListPath) | ForEach-Object {
+            if (Test-Path $_) {
+                Remove-Item -Path $_ -Force -ErrorAction SilentlyContinue
+            }
         }
     } -ErrorAction Stop
 
-    if (((Get-Date) - $lastHeartbeat).TotalSeconds -ge $admtHeartbeatSeconds) {
-        $elapsed = [int]((Get-Date) - $waitStarted).TotalMinutes
-        Write-AdmtStageLog -Message "Waiting for ADMT worker summary... Elapsed=${elapsed}m State=$($taskState.State) LastTaskResult=$($taskState.LastTaskResult) SummaryExists=$($taskState.SummaryExists)"
-        $lastHeartbeat = Get-Date
+    Write-AdmtStageLog -Message "Copying ADMT worker script to ADMT server via session"
+    Copy-Item -Path $config.AdmtWorkerScriptLocalPath -Destination $remoteWorkerScriptPath -ToSession $session -Force
+
+    $localComputerListPath = Join-Path $localRunRoot "computers.txt"
+    $ComputerNames | Set-Content -Path $localComputerListPath -Encoding ASCII
+
+    Write-AdmtStageLog -Message "Copying computer list to ADMT server via session"
+    Copy-Item -Path $localComputerListPath -Destination $remoteComputerListPath -ToSession $session -Force
+
+    $remoteLauncherPath = Join-Path $remoteRunRoot "launch-worker.cmd"
+
+    Invoke-Command -Session $session -ArgumentList @(
+        $remoteLauncherPath,
+        $remoteWorkerScriptPath,
+        $run.RunId,
+        $remoteComputerListPath,
+        $config.SourceDomainFqdn,
+        $config.TargetDomainFqdn,
+        $config.TargetDomainControllerFqdn,
+        $config.AdmtServerRunRoot
+    ) -ScriptBlock {
+        param(
+            $RemoteLauncherPath,
+            $RemoteWorkerScriptPath,
+            $RunId,
+            $RemoteComputerListPath,
+            $SourceDomainFqdn,
+            $TargetDomainFqdn,
+            $TargetDomainControllerFqdn,
+            $AdmtServerRunRoot
+        )
+
+        $launcherContent = @"
+@echo off
+powershell.exe -ExecutionPolicy Bypass -File "$RemoteWorkerScriptPath" -RunId "$RunId" -ComputerListPath "$RemoteComputerListPath" -SourceDomainFqdn "$SourceDomainFqdn" -TargetDomainFqdn "$TargetDomainFqdn" -TargetDomainControllerFqdn "$TargetDomainControllerFqdn" -RunRootBase "$AdmtServerRunRoot"
+exit /b %errorlevel%
+"@
+        Set-Content -Path $RemoteLauncherPath -Value $launcherContent -Encoding ASCII
+    } -ErrorAction Stop
+
+    $admtRunAsUser = $admtServerAuth.UserName
+    if ([string]::IsNullOrWhiteSpace($admtRunAsUser)) {
+        $netCred = $admtServerAuth.GetNetworkCredential()
+        if (-not [string]::IsNullOrWhiteSpace($netCred.Domain) -and -not [string]::IsNullOrWhiteSpace($netCred.UserName)) {
+            $admtRunAsUser = "$($netCred.Domain)\$($netCred.UserName)"
+        }
     }
 
-    if ($taskState.SummaryExists) {
-        $workerCompleted = $true
-        $elapsed = [int]((Get-Date) - $waitStarted).TotalMinutes
-        Write-AdmtStageLog -Message "ADMT worker summary detected after ${elapsed}m" -Level "SUCCESS"
-        break
+    if ([string]::IsNullOrWhiteSpace($admtRunAsUser)) {
+        $admtRunAsUser = "labadmin@peopleinc.local"
     }
 
-    if ($taskState.State -eq "Ready" -and $taskState.LastRunTime -ne [datetime]::MinValue) {
-        throw "Scheduled task returned to Ready state without worker-summary.json. LastTaskResult=$($taskState.LastTaskResult)"
-    }
-}
+    Write-AdmtStageLog -Message "Registering and starting scheduled task on ADMT server"
+    Invoke-Command -Session $session -ArgumentList @(
+        $config.ScheduledTaskName,
+        $remoteLauncherPath,
+        $admtRunAsUser,
+        $admtServerAuth
+    ) -ScriptBlock {
+        param(
+            $ScheduledTaskName,
+            $RemoteLauncherPath,
+            $RunAsUser,
+            [pscredential]$RunAsCredential
+        )
 
-if (-not $workerCompleted) {
-    throw "Timed out waiting for ADMT worker summary at $remoteSummaryPath"
-}
-
-$workerResultJson = Invoke-Command -ComputerName $config.AdmtServerIp -Credential $admtServerAuth -ArgumentList $remoteSummaryPath -ScriptBlock {
-    param($summaryPath)
-    if (-not (Test-Path $summaryPath)) {
-        throw "ADMT worker summary not found: $summaryPath"
-    }
-    Get-Content -Path $summaryPath -Raw
-} -ErrorAction Stop
-
-$workerSummaryPath = Join-Path $localRunRoot "worker-summary.json"
-Set-Content -Path $workerSummaryPath -Value $workerResultJson -Encoding UTF8
-$workerSummary = Get-Content $workerSummaryPath -Raw | ConvertFrom-Json
-
-$remoteArtifactPaths = @(
-    $workerSummary.ReplaceStdOutPath,
-    $workerSummary.ReplaceStdErrPath,
-    $workerSummary.UserRightsStdOutPath,
-    $workerSummary.UserRightsStdErrPath,
-    $workerSummary.WorkerLogPath
-)
-
-foreach ($logItem in $workerSummary.RelevantLogs) {
-    $remoteArtifactPaths += $logItem.FullName
-}
-
-$remoteArtifactPaths = $remoteArtifactPaths | Where-Object { $_ } | Select-Object -Unique
-
-$retrievedArtifacts = @()
-$artifactContents = @{}
-
-foreach ($remoteArtifactPath in $remoteArtifactPaths) {
-    try {
-        $safeName = [System.IO.Path]::GetFileName($remoteArtifactPath)
-        $localPath = Join-Path $localRunRoot $safeName
-        $content = Get-PlainContentFromRemotePath -RemotePath $remoteArtifactPath
-        Set-Content -Path $localPath -Value $content -Encoding UTF8
-
-        $retrievedArtifacts += [pscustomobject]@{
-            RemotePath = $remoteArtifactPath
-            LocalPath = $localPath
-            Status = "Retrieved"
+        $runAsPassword = $RunAsCredential.GetNetworkCredential().Password
+        if ([string]::IsNullOrWhiteSpace($runAsPassword)) {
+            throw "ADMT run-as password resolved to empty"
         }
 
-        $artifactContents[$safeName] = $content
-    }
-    catch {
-        $retrievedArtifacts += [pscustomobject]@{
-            RemotePath = $remoteArtifactPath
-            LocalPath = ""
-            Status = "Failed"
+        try {
+            Unregister-ScheduledTask -TaskName $ScheduledTaskName -Confirm:$false -ErrorAction SilentlyContinue
+        }
+        catch {
         }
 
-        Write-AdmtStageLog -Message "Could not retrieve remote artifact: $remoteArtifactPath :: $($_.Exception.Message)" -Level "WARN"
+        $action = New-ScheduledTaskAction -Execute $RemoteLauncherPath
+        $trigger = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(2))
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+
+        Register-ScheduledTask -TaskName $ScheduledTaskName -Action $action -Trigger $trigger -User $RunAsUser -Password $runAsPassword -RunLevel Highest -Settings $settings -Force | Out-Null
+        Start-ScheduledTask -TaskName $ScheduledTaskName
+    } -ErrorAction Stop
+
+    Write-AdmtStageLog -Message "Waiting for ADMT worker summary from scheduled task on $($config.AdmtServerIp)"
+
+    $deadline = (Get-Date).AddMinutes([int]$config.Defaults.TaskTimeoutMinutes)
+    $workerCompleted = $false
+    $waitStarted = Get-Date
+    $lastHeartbeat = Get-Date
+
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Seconds 10
+
+        $taskState = Invoke-Command -Session $session -ArgumentList @(
+            $config.ScheduledTaskName,
+            $remoteSummaryPath
+        ) -ScriptBlock {
+            param($ScheduledTaskName, $RemoteSummaryPath)
+
+            $task = Get-ScheduledTask -TaskName $ScheduledTaskName -ErrorAction Stop
+            $taskInfo = Get-ScheduledTaskInfo -TaskName $ScheduledTaskName -ErrorAction Stop
+
+            [pscustomobject]@{
+                State = $task.State.ToString()
+                LastTaskResult = $taskInfo.LastTaskResult
+                LastRunTime = $taskInfo.LastRunTime
+                SummaryExists = (Test-Path $RemoteSummaryPath)
+            }
+        } -ErrorAction Stop
+
+        if (((Get-Date) - $lastHeartbeat).TotalSeconds -ge $admtHeartbeatSeconds) {
+            $elapsed = [int]((Get-Date) - $waitStarted).TotalMinutes
+            Write-AdmtStageLog -Message "Waiting for ADMT worker summary... Elapsed=${elapsed}m State=$($taskState.State) LastTaskResult=$($taskState.LastTaskResult) SummaryExists=$($taskState.SummaryExists)"
+            $lastHeartbeat = Get-Date
+        }
+
+        if ($taskState.SummaryExists) {
+            $workerCompleted = $true
+            $elapsed = [int]((Get-Date) - $waitStarted).TotalMinutes
+            Write-AdmtStageLog -Message "ADMT worker summary detected after ${elapsed}m" -Level "SUCCESS"
+            break
+        }
+
+        if ($taskState.State -eq "Ready" -and $taskState.LastRunTime -ne [datetime]::MinValue) {
+            throw "Scheduled task returned to Ready state without worker-summary.json. LastTaskResult=$($taskState.LastTaskResult)"
+        }
+    }
+
+    if (-not $workerCompleted) {
+        throw "Timed out waiting for ADMT worker summary at $remoteSummaryPath"
+    }
+
+    $workerResultJson = Invoke-Command -Session $session -ArgumentList $remoteSummaryPath -ScriptBlock {
+        param($SummaryPath)
+
+        if (-not (Test-Path $SummaryPath)) {
+            throw "ADMT worker summary not found: $SummaryPath"
+        }
+
+        Get-Content -Path $SummaryPath -Raw
+    } -ErrorAction Stop
+
+    $workerSummaryPath = Join-Path $localRunRoot "worker-summary.json"
+    Set-Content -Path $workerSummaryPath -Value $workerResultJson -Encoding UTF8
+    $workerSummary = Get-Content $workerSummaryPath -Raw | ConvertFrom-Json
+
+    $remoteArtifactPaths = @(
+        $workerSummary.ReplaceStdOutPath,
+        $workerSummary.ReplaceStdErrPath,
+        $workerSummary.UserRightsStdOutPath,
+        $workerSummary.UserRightsStdErrPath,
+        $workerSummary.WorkerLogPath
+    )
+
+    foreach ($logItem in $workerSummary.RelevantLogs) {
+        $remoteArtifactPaths += $logItem.FullName
+    }
+
+    $remoteArtifactPaths = $remoteArtifactPaths | Where-Object { $_ } | Select-Object -Unique
+
+    $retrievedArtifacts = @()
+    $artifactContents = @{}
+
+    foreach ($remoteArtifactPath in $remoteArtifactPaths) {
+        try {
+            $safeName = [System.IO.Path]::GetFileName($remoteArtifactPath)
+            $localPath = Join-Path $localRunRoot $safeName
+
+            try {
+                Copy-Item -Path $remoteArtifactPath -Destination $localPath -FromSession $session -Force -ErrorAction Stop
+                $content = Get-Content -Path $localPath -Raw -ErrorAction Stop
+            }
+            catch {
+                $content = Get-PlainContentFromRemotePath -Session $session -RemotePath $remoteArtifactPath
+                Set-Content -Path $localPath -Value $content -Encoding UTF8
+            }
+
+            $retrievedArtifacts += [pscustomobject]@{
+                RemotePath = $remoteArtifactPath
+                LocalPath = $localPath
+                Status = "Retrieved"
+            }
+
+            $artifactContents[$safeName] = $content
+        }
+        catch {
+            $retrievedArtifacts += [pscustomobject]@{
+                RemotePath = $remoteArtifactPath
+                LocalPath = ""
+                Status = "Failed"
+            }
+
+            Write-AdmtStageLog -Message "Could not retrieve remote artifact: $remoteArtifactPath :: $($_.Exception.Message)" -Level "WARN"
+        }
+    }
+
+    $retrievedArtifactsFile = Join-Path $localRunRoot ("Retrieved-Admt-Artifacts-" + $run.RunId + ".csv")
+    $retrievedArtifacts | Export-Csv -Path $retrievedArtifactsFile -NoTypeInformation -Encoding UTF8
+
+    $replaceStdOut = Get-ArtifactTextValue -ArtifactContents $artifactContents -Key "admt-security-replace-stdout.txt"
+    $replaceStdErr = Get-ArtifactTextValue -ArtifactContents $artifactContents -Key "admt-security-replace-stderr.txt"
+    $userRightsStdOut = Get-ArtifactTextValue -ArtifactContents $artifactContents -Key "admt-security-userrights-append-stdout.txt"
+    $userRightsStdErr = Get-ArtifactTextValue -ArtifactContents $artifactContents -Key "admt-security-userrights-append-stderr.txt"
+
+    $migrationLogs = @()
+    foreach ($key in $artifactContents.Keys) {
+        if ($key -like "Migration*.log") {
+            $migrationLogs += Convert-ToSafeText -Value $artifactContents[$key]
+        }
+    }
+    $migrationLogs = Convert-ToSafeTextArray -Values $migrationLogs
+
+    $computerCount = @($ComputerNames).Count
+
+    $admtOutcomeRows = foreach ($computerName in $ComputerNames) {
+        $ipAddress = if ($manifestMap.ContainsKey($computerName)) { $manifestMap[$computerName] } else { "" }
+
+        $class = Get-MachineAdmtOutcomeClassification `
+            -ComputerName $computerName `
+            -TargetDomainFqdn $config.TargetDomainFqdn `
+            -ReplaceStdOut $replaceStdOut `
+            -ReplaceStdErr $replaceStdErr `
+            -UserRightsStdOut $userRightsStdOut `
+            -UserRightsStdErr $userRightsStdErr `
+            -MigrationLogs $migrationLogs `
+            -ReplaceExitCode ([int]$workerSummary.ReplaceExitCode) `
+            -UserRightsExitCode ([int]$workerSummary.UserRightsExitCode) `
+            -ComputerCount $computerCount
+
+        [pscustomobject]@{
+            ComputerName = $computerName
+            IPAddress = $ipAddress
+            FinalStatus = $class.FinalStatus
+            Notes = $class.Notes
+        }
+    }
+
+    $admtOutcomeRows | Export-Csv -Path $outcomeFile -NoTypeInformation -Encoding UTF8
+
+    $overallFinalStatus = if (@($admtOutcomeRows | Where-Object { $_.FinalStatus -eq "AdmtFailed" }).Count -gt 0) {
+        "AdmtFailed"
+    }
+    elseif (@($admtOutcomeRows | Where-Object { $_.FinalStatus -eq "AdmtTranslatedWithWarnings" }).Count -gt 0) {
+        "AdmtTranslatedWithWarnings"
+    }
+    else {
+        "AdmtTranslated"
+    }
+
+    $summaryLines = @(
+        "RunId: $($run.RunId)"
+        "ADMT Server: $($config.AdmtServerIp)"
+        "TargetDC: $($config.TargetDomainControllerFqdn)"
+        "ReplaceExitCode: $($workerSummary.ReplaceExitCode)"
+        "UserRightsExitCode: $($workerSummary.UserRightsExitCode)"
+        "FinalStatus: $overallFinalStatus"
+        "RemoteRunRoot: $remoteRunRoot"
+        "RetrievedArtifactsFile: $retrievedArtifactsFile"
+        "OutcomeFile: $outcomeFile"
+        "PerComputerResults:"
+    ) + ($admtOutcomeRows | ForEach-Object { "  $($_.ComputerName): $($_.FinalStatus) :: $($_.Notes)" })
+
+    $summaryLines | Set-Content -Path $summaryFile -Encoding UTF8
+
+    if ($overallFinalStatus -eq "AdmtTranslated") {
+        Write-AdmtStageLog -Message "ADMT evidence classified as success" -Level "SUCCESS"
+    }
+    elseif ($overallFinalStatus -eq "AdmtTranslatedWithWarnings") {
+        Write-AdmtStageLog -Message "ADMT evidence classified as success with warnings" -Level "WARN"
+    }
+    else {
+        Write-AdmtStageLog -Message "ADMT evidence classified as failure" -Level "ERROR"
+    }
+
+    $admtOutcomeRows | Format-Table -AutoSize
+}
+finally {
+    if ($session) {
+        Remove-PSSession -Session $session -ErrorAction SilentlyContinue
     }
 }
-
-$retrievedArtifactsFile = Join-Path $localRunRoot ("Retrieved-Admt-Artifacts-" + $run.RunId + ".csv")
-$retrievedArtifacts | Export-Csv -Path $retrievedArtifactsFile -NoTypeInformation -Encoding UTF8
-
-$replaceStdOut = Get-ArtifactTextValue -ArtifactContents $artifactContents -Key "admt-security-replace-stdout.txt"
-$replaceStdErr = Get-ArtifactTextValue -ArtifactContents $artifactContents -Key "admt-security-replace-stderr.txt"
-$userRightsStdOut = Get-ArtifactTextValue -ArtifactContents $artifactContents -Key "admt-security-userrights-append-stdout.txt"
-$userRightsStdErr = Get-ArtifactTextValue -ArtifactContents $artifactContents -Key "admt-security-userrights-append-stderr.txt"
-
-$migrationLogs = @()
-foreach ($key in $artifactContents.Keys) {
-    if ($key -like "Migration*.log") {
-        $migrationLogs += Convert-ToSafeText -Value $artifactContents[$key]
-    }
-}
-$migrationLogs = Convert-ToSafeTextArray -Values $migrationLogs
-
-$computerCount = @($ComputerNames).Count
-
-$admtOutcomeRows = foreach ($computerName in $ComputerNames) {
-    $ipAddress = if ($manifestMap.ContainsKey($computerName)) { $manifestMap[$computerName] } else { "" }
-
-    $class = Get-MachineAdmtOutcomeClassification `
-        -ComputerName $computerName `
-        -TargetDomainFqdn $config.TargetDomainFqdn `
-        -ReplaceStdOut $replaceStdOut `
-        -ReplaceStdErr $replaceStdErr `
-        -UserRightsStdOut $userRightsStdOut `
-        -UserRightsStdErr $userRightsStdErr `
-        -MigrationLogs $migrationLogs `
-        -ReplaceExitCode ([int]$workerSummary.ReplaceExitCode) `
-        -UserRightsExitCode ([int]$workerSummary.UserRightsExitCode) `
-        -ComputerCount $computerCount
-
-    [pscustomobject]@{
-        ComputerName = $computerName
-        IPAddress = $ipAddress
-        FinalStatus = $class.FinalStatus
-        Notes = $class.Notes
-    }
-}
-
-$admtOutcomeRows | Export-Csv -Path $outcomeFile -NoTypeInformation -Encoding UTF8
-
-$overallFinalStatus = if (@($admtOutcomeRows | Where-Object { $_.FinalStatus -eq "AdmtFailed" }).Count -gt 0) {
-    "AdmtFailed"
-}
-elseif (@($admtOutcomeRows | Where-Object { $_.FinalStatus -eq "AdmtTranslatedWithWarnings" }).Count -gt 0) {
-    "AdmtTranslatedWithWarnings"
-}
-else {
-    "AdmtTranslated"
-}
-
-$summaryLines = @(
-    "RunId: $($run.RunId)"
-    "ADMT Server: $($config.AdmtServerIp)"
-    "TargetDC: $($config.TargetDomainControllerFqdn)"
-    "ReplaceExitCode: $($workerSummary.ReplaceExitCode)"
-    "UserRightsExitCode: $($workerSummary.UserRightsExitCode)"
-    "FinalStatus: $overallFinalStatus"
-    "RemoteRunRoot: $remoteRunRoot"
-    "RetrievedArtifactsFile: $retrievedArtifactsFile"
-    "OutcomeFile: $outcomeFile"
-    "PerComputerResults:"
-) + ($admtOutcomeRows | ForEach-Object { "  $($_.ComputerName): $($_.FinalStatus) :: $($_.Notes)" })
-
-$summaryLines | Set-Content -Path $summaryFile -Encoding UTF8
-
-if ($overallFinalStatus -eq "AdmtTranslated") {
-    Write-AdmtStageLog -Message "ADMT evidence classified as success" -Level "SUCCESS"
-}
-elseif ($overallFinalStatus -eq "AdmtTranslatedWithWarnings") {
-    Write-AdmtStageLog -Message "ADMT evidence classified as success with warnings" -Level "WARN"
-}
-else {
-    Write-AdmtStageLog -Message "ADMT evidence classified as failure" -Level "ERROR"
-}
-
-$admtOutcomeRows | Format-Table -AutoSize
-

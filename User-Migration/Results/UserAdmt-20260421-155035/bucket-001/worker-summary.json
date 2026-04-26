@@ -1,0 +1,12 @@
+﻿{
+    "RunId":  "20260421-155035",
+    "FinalStatus":  "AdmtTranslated",
+    "FailedObjectCount":  0,
+    "MissingObjectCount":  0,
+    "RemediationFailedCount":  0,
+    "OutcomeFile":  "C:\\ADMT-Automation-Test\\UserMigration\\Runs\\20260421-155035-bucket-001\\user-batch-outcomes.csv",
+    "RemediationFile":  "C:\\ADMT-Automation-Test\\UserMigration\\Runs\\20260421-155035-bucket-001\\user-password-remediation.csv",
+    "StdOutFile":  "C:\\ADMT-Automation-Test\\UserMigration\\Runs\\20260421-155035-bucket-001\\user-admt-stdout.log",
+    "StdErrFile":  "C:\\ADMT-Automation-Test\\UserMigration\\Runs\\20260421-155035-bucket-001\\user-admt-stderr.log",
+    "EventFile":  "C:\\ADMT-Automation-Test\\UserMigration\\Runs\\20260421-155035-bucket-001\\user-admt-events.csv"
+}

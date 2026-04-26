@@ -1,0 +1,230 @@
+﻿param(
+    [string]$ConfigPath = "C:\AD-MigrationSuite\Computer-Migration\Config\MigrationAutomationConfig.json",
+    [Parameter(Mandatory = $true)]
+    [string]$ManifestPath,
+    [string[]]$DataPaths = @("C:\MigrationValidation"),
+    [string]$RunId = "",
+    [string]$OutputRoot = "",
+    [switch]$SkipExistingBackups
+)
+
+$ErrorActionPreference = "Stop"
+Import-Module "C:\AD-MigrationSuite\Computer-Migration\Scripts\Migration.Common.psm1" -Force
+
+$config = Get-MigrationConfig -ConfigPath $ConfigPath
+$run = New-MigrationRunContext -Config $config -RunId $RunId
+
+if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
+    $OutputRoot = $config.RollbackBackupRoot
+}
+
+New-Item -Path $OutputRoot -ItemType Directory -Force | Out-Null
+
+$logPath = Join-Path $run.LogRoot "05-Backup-ComputerState.log"
+Assert-PathExists -Path $config.CredentialFiles.LocalAdmin -Description "Local admin credential file"
+Assert-PathExists -Path $ManifestPath -Description "Backup manifest"
+
+$workstationAuth = Import-Clixml -Path $config.CredentialFiles.LocalAdmin
+$manifest = @(Import-Csv $ManifestPath | Where-Object { $_.Enabled -eq "True" })
+if (-not $manifest) {
+    throw "No enabled machines found in manifest: $ManifestPath"
+}
+
+function Write-BackupStep {
+    param(
+        [string]$ComputerName,
+        [string]$IpAddress,
+        [string]$Message,
+        [ValidateSet("INFO","WARN","ERROR","SUCCESS")][string]$Level = "INFO"
+    )
+
+    Write-MigrationLog -LogPath $logPath -Level $Level -Message "[$ComputerName][$IpAddress] $Message"
+}
+
+function Test-IsTransientBackupError {
+    param(
+        [string]$Message
+    )
+
+    return (
+        $Message -match 'RPC server is too busy' -or
+        $Message -match 'The RPC server is unavailable' -or
+        $Message -match 'No valid response was provided'
+    )
+}
+
+$results = @()
+
+foreach ($row in $manifest) {
+    $computerName = $row.ComputerName
+    $ipAddress = $row.IPAddress
+    $zipPath = Join-Path $OutputRoot ("{0}-{1}.zip" -f $computerName, $run.RunId)
+    $notes = @()
+    $status = "Unknown"
+    $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+
+    Write-BackupStep -ComputerName $computerName -IpAddress $ipAddress -Message "Starting backup"
+
+    try {
+        if ($SkipExistingBackups -and (Test-Path $zipPath)) {
+            $status = "SkippedExisting"
+            $notes += "Backup zip already exists"
+            Write-BackupStep -ComputerName $computerName -IpAddress $ipAddress -Message "Skipping backup because existing zip was found"
+        }
+        else {
+            $maxAttempts = 3
+            $attempt = 0
+            $backupCompleted = $false
+
+            while (-not $backupCompleted -and $attempt -lt $maxAttempts) {
+                $attempt++
+                $session = $null
+
+                try {
+                    Write-BackupStep -ComputerName $computerName -IpAddress $ipAddress -Message "Opening remote session (attempt $attempt/$maxAttempts)"
+                    $session = New-TrustedRemoteSession -ComputerName $ipAddress -Credential $workstationAuth -LogPath $logPath
+                    Write-BackupStep -ComputerName $computerName -IpAddress $ipAddress -Message "Remote session opened"
+
+                    Write-BackupStep -ComputerName $computerName -IpAddress $ipAddress -Message "Running remote backup capture"
+                    $remoteResult = Invoke-Command -Session $session -ArgumentList @(
+                        $DataPaths,
+                        $run.RunId
+                    ) -ScriptBlock {
+                        param(
+                            [string[]]$DataPaths,
+                            [string]$RunId
+                        )
+
+                        $ErrorActionPreference = "Stop"
+
+                        function New-BackupDirectory {
+                            param([string]$Path)
+                            if (-not (Test-Path $Path)) {
+                                New-Item -Path $Path -ItemType Directory -Force | Out-Null
+                            }
+                        }
+
+                        $computerName = $env:COMPUTERNAME
+                        $backupRoot = "C:\Temp\ADMT-ComputerBackup\$RunId"
+                        New-BackupDirectory -Path $backupRoot
+
+                        $machineStatePath = Join-Path $backupRoot "machine-state.txt"
+                        @(
+                            "ComputerName=$computerName"
+                            "Date=$(Get-Date -Format s)"
+                            "Domain=$((Get-CimInstance Win32_ComputerSystem).Domain)"
+                            "PartOfDomain=$((Get-CimInstance Win32_ComputerSystem).PartOfDomain)"
+                        ) | Set-Content -Path $machineStatePath -Encoding UTF8
+
+                        reg export "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList" (Join-Path $backupRoot "ProfileList-before.reg") /y | Out-Null
+
+                        Get-CimInstance Win32_UserProfile |
+                            Select-Object LocalPath,SID,Loaded,Special |
+                            Sort-Object LocalPath |
+                            Export-Csv -Path (Join-Path $backupRoot "profiles-before.csv") -NoTypeInformation
+
+                        Get-SmbShare |
+                            Export-Csv -Path (Join-Path $backupRoot "smbshares-before.csv") -NoTypeInformation
+
+                        Get-SmbShare |
+                            ForEach-Object { Get-SmbShareAccess -Name $_.Name } |
+                            Export-Csv -Path (Join-Path $backupRoot "share-access-before.csv") -NoTypeInformation
+
+                        Get-LocalGroup |
+                            Sort-Object Name |
+                            Select-Object Name, Description, SID |
+                            Export-Csv -Path (Join-Path $backupRoot "LocalGroups-before.csv") -NoTypeInformation
+
+                        Get-LocalGroupMember -Group "Administrators" -ErrorAction SilentlyContinue |
+                            Select-Object Name, PrincipalSource, ObjectClass |
+                            Export-Csv -Path (Join-Path $backupRoot "Administrators-before.csv") -NoTypeInformation
+
+                        cmd /c "query user" | Set-Content -Path (Join-Path $backupRoot "sessions-before.txt") -Encoding UTF8
+                        ipconfig /all | Set-Content -Path (Join-Path $backupRoot "ipconfig-before.txt") -Encoding UTF8
+                        cmd /c net share > (Join-Path $backupRoot "NetShare-before.txt")
+                        icacls C:\ | Out-File -FilePath (Join-Path $backupRoot "Icacls-C-before.txt") -Encoding UTF8
+
+                        foreach ($path in $DataPaths) {
+                            if (Test-Path $path) {
+                                $safeLeaf = ($path -replace '[:\\\/ ]', '_').Trim('_')
+                                $destination = Join-Path $backupRoot ("Data_" + $safeLeaf)
+                                Copy-Item -Path $path -Destination $destination -Recurse -Force -ErrorAction Stop
+
+                                icacls $path /save (Join-Path $backupRoot ("acl-" + $safeLeaf + ".txt")) /t /c | Out-Null
+
+                                Get-ChildItem -Path $path -Recurse -Force |
+                                    Select-Object FullName,Length,LastWriteTime,Attributes |
+                                    Export-Csv (Join-Path $backupRoot ("tree-" + $safeLeaf + ".csv")) -NoTypeInformation
+                            }
+                        }
+
+                        $zipPath = "C:\Temp\ADMT-ComputerBackup\{0}-{1}.zip" -f $computerName, $RunId
+                        if (Test-Path $zipPath) {
+                            Remove-Item -Path $zipPath -Force
+                        }
+
+                        Compress-Archive -Path (Join-Path $backupRoot "*") -DestinationPath $zipPath -Force
+
+                        [pscustomobject]@{
+                            ComputerName = $computerName
+                            RemoteZipPath = $zipPath
+                            BackupRoot = $backupRoot
+                        }
+                    } -ErrorAction Stop
+                    Write-BackupStep -ComputerName $computerName -IpAddress $ipAddress -Message "Remote backup capture completed"
+
+                    Write-BackupStep -ComputerName $computerName -IpAddress $ipAddress -Message "Copying backup zip to jump box"
+                    Copy-Item -FromSession $session -Path $remoteResult.RemoteZipPath -Destination $zipPath -Force
+                    Write-BackupStep -ComputerName $computerName -IpAddress $ipAddress -Message "Backup zip copied to $zipPath" -Level "SUCCESS"
+
+                    $status = "BackedUp"
+                    $notes += "Backup copied to $zipPath"
+                    $backupCompleted = $true
+                }
+                catch {
+                    $message = $_.Exception.Message
+
+                    if (($attempt -lt $maxAttempts) -and (Test-IsTransientBackupError -Message $message)) {
+                        Write-BackupStep -ComputerName $computerName -IpAddress $ipAddress -Message "Transient backup error detected: $message" -Level "WARN"
+                        Write-BackupStep -ComputerName $computerName -IpAddress $ipAddress -Message "Retrying backup after 15 seconds (attempt $attempt/$maxAttempts)" -Level "WARN"
+                        Start-Sleep -Seconds 15
+                    }
+                    else {
+                        throw
+                    }
+                }
+                finally {
+                    if ($session) {
+                        Write-BackupStep -ComputerName $computerName -IpAddress $ipAddress -Message "Closing remote session"
+                        Remove-PSSession -Session $session -ErrorAction SilentlyContinue
+                    }
+                }
+            }
+        }
+    }
+    catch {
+        $status = "BackupFailed"
+        $notes += $_.Exception.Message
+        Write-BackupStep -ComputerName $computerName -IpAddress $ipAddress -Message "Backup failed: $($_.Exception.Message)" -Level "ERROR"
+    }
+    finally {
+        $stopwatch.Stop()
+    }
+
+    $results += [pscustomobject]@{
+        ComputerName = $computerName
+        IPAddress = $ipAddress
+        FinalStatus = $status
+        DurationSec = [math]::Round($stopwatch.Elapsed.TotalSeconds, 2)
+        Notes = ($notes -join "; ")
+    }
+}
+
+$resultPath = Join-Path $OutputRoot ("Backup-ComputerState-{0}.csv" -f $run.RunId)
+$results | Export-Csv -Path $resultPath -NoTypeInformation -Encoding UTF8
+$results | Format-Table -AutoSize
+
+$backupFailures = @($results | Where-Object { $_.FinalStatus -eq "BackupFailed" })
+if ($backupFailures.Count -gt 0) {
+    throw "Backup stage failed for $($backupFailures.Count) computer(s). Stopping workflow before migration."
+}

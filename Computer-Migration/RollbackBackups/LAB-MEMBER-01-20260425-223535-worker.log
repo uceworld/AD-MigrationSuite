@@ -1,0 +1,14 @@
+2026-04-25T22:35:52 [INFO] Step=WorkerStarted
+2026-04-25T22:35:52 [INFO] LightweightMode=True IncludeSmbMetadata=False IncludeRootAclSnapshot=False IncludeQueryUser=False IncludeNetShare=False
+2026-04-25T22:37:14 [INFO] Step=ExportProfileRegistry
+2026-04-25T22:37:14 [INFO] Step=ExportUserProfiles
+2026-04-25T22:37:14 [INFO] SMB share metadata collection skipped by policy
+2026-04-25T22:37:14 [INFO] Step=ExportLocalGroups
+2026-04-25T22:37:14 [INFO] query user collection skipped by policy
+2026-04-25T22:37:14 [INFO] Step=ExportIpconfig
+2026-04-25T22:37:14 [INFO] net share collection skipped by policy
+2026-04-25T22:37:14 [INFO] Root ACL snapshot skipped by policy
+2026-04-25T22:37:14 [WARN] Data path not found and skipped: C:\MigrationValidation
+2026-04-25T22:37:14 [INFO] Step=CompressArchive
+2026-04-25T22:37:15 [INFO] Step=Completed
+2026-04-25T22:37:15 [SUCCESS] Backup worker completed successfully
